@@ -1033,7 +1033,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.68 (28/11/2026)', // Move delivery/advance order button to Delivery section header
+    VERSION: '0.99.69 (28/11/2026)', // Move delivery/advance order button to Delivery section header
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -9191,15 +9191,19 @@ const App = {
             App.alert('ปิดการใช้ไมโครโฟนไว้ในเมนูบัญชี\nแตะแถบบัญชีแล้วเปิด “ค้นหาด้วยเสียง” ก่อนครับ');
             return;
         }
+        // Release camera stream if active so iOS AVAudioSession isn't locked
+        if (App.state.cameraScanner && App.state.cameraScanner.active) {
+            App.closeCameraScanner();
+        }
         App.closeModals();
         // Pause main POS voice search if active so microphones don't conflict
         if (App.state.voiceListening) {
             App.state.voiceListening = false;
             try { App.voiceRecognition?.abort(); } catch (_) {}
+            App.voiceRecognition = null;
             App.updateVoiceSearchButton();
         }
         // NOTE: Do NOT call window.speechSynthesis.speak() right before recognition.start() on iOS Safari!
-        // iOS Safari switches the AVAudioSession to playback and mutes/aborts SpeechRecognition.
         if ('speechSynthesis' in window) {
             try { window.speechSynthesis.cancel(); } catch (_) {}
         }
@@ -9211,6 +9215,8 @@ const App = {
         vk.currentProduct = null;
         vk.lastTranscript = '';
         vk.lastError = '';
+        vk.audioCaptureRetryCount = 0;
+        vk.iosDictationMode = false;
         vk.lastMatchedKey = '';
         vk.lastMatchedAt = 0;
         vk.lastActivityAt = Date.now();
@@ -9219,8 +9225,6 @@ const App = {
         if (!overlay) return;
         overlay.classList.remove('hidden');
 
-        // CRITICAL for iOS Safari / Mobile Chrome: Call startVoiceKioskListening() SYNCHRONOUSLY
-        // inside the user's tap gesture (before any await) so the browser grants microphone capture!
         App.renderVoiceKiosk();
         App.startVoiceKioskListening();
     },
@@ -9391,8 +9395,19 @@ const App = {
             return;
         }
 
+        // When user taps the center mic orb while it's already listening, don't abort/restart it!
+        // Aborting and restarting synchronously on iOS Safari triggers error = 'audio-capture'.
+        if (vk.listening && vk.recognition) {
+            return;
+        }
+
         if (vk.recognition) {
-            try { vk.recognition.onend = null; vk.recognition.abort(); } catch (_) {}
+            try {
+                vk.recognition.onend = null;
+                vk.recognition.onerror = null;
+                vk.recognition.onresult = null;
+                vk.recognition.stop();
+            } catch (_) {}
             vk.recognition = null;
         }
 
@@ -9405,20 +9420,19 @@ const App = {
         recognition.lang = 'th-TH';
         recognition.interimResults = true;
         recognition.maxAlternatives = 3;
-        // iOS Safari works much more reliably with single-utterance auto-restart
-        // than continuous=true which often stalls silently after the first pause.
         recognition.continuous = !isIOS;
 
         recognition.onstart = () => {
             vk.listening = true;
             vk.lastError = '';
+            vk.audioCaptureRetryCount = 0;
+            vk.iosDictationMode = false;
             App.updateVoiceKioskStatusUI();
-            const orb = document.querySelector('.vk-mic-orb');
-            if (orb && !vk.sleeping) orb.classList.add('listening');
         };
 
         recognition.onaudiostart = () => {
             vk.listening = true;
+            vk.audioCaptureRetryCount = 0;
             App.updateVoiceKioskStatusUI();
         };
 
@@ -9432,15 +9446,16 @@ const App = {
         recognition.onend = () => {
             if (vk.recognition === recognition) vk.recognition = null;
             if (vk.active && !vk.sleeping && document.visibilityState === 'visible') {
-                // If user blocked permission, don't infinite-loop restart
-                if (vk.lastError && vk.lastError.includes('ไม่อนุญาต')) {
+                // If user blocked permission or switched to iOS keyboard dictation mode, don't auto-restart loop
+                if (vk.iosDictationMode || (vk.lastError && (vk.lastError.includes('ไม่อนุญาต') || vk.lastError.includes('คีย์บอร์ด')))) {
                     vk.listening = false;
                     App.updateVoiceKioskStatusUI();
                     return;
                 }
+                // Wait 420ms on iOS so AVAudioSession finishes releasing the microphone hardware
                 setTimeout(() => {
-                    if (vk.active && !vk.sleeping) App.startVoiceKioskListening();
-                }, isIOS ? 180 : 100);
+                    if (vk.active && !vk.sleeping && !vk.iosDictationMode) App.startVoiceKioskListening();
+                }, isIOS ? 420 : 140);
             } else {
                 vk.listening = false;
                 App.updateVoiceKioskStatusUI();
@@ -9451,22 +9466,40 @@ const App = {
             const err = event?.error || '';
             if (err === 'not-allowed' || err === 'service-not-allowed') {
                 vk.listening = false;
-                vk.lastError = '⚠️ เบราว์เซอร์ยังไม่อนุญาตไมโครโฟน หรือปิด Siri/Dictation — แตะวงกลมไมค์เพื่อขอสิทธิ์อีกครั้ง หรือแตะช่องด้านล่างแล้วกดรูปไมค์บนคีย์บอร์ดมือถือได้เลย';
+                vk.iosDictationMode = true;
+                vk.lastError = '📱 โหมดป้อนเสียงผ่านไมค์คีย์บอร์ด (แตะปุ่มไมค์ 🎙️ มุมขวาล่างของคีย์บอร์ด แล้วพูดชื่อสินค้าได้เลย)';
                 App.updateVoiceKioskStatusUI();
                 const transcriptEl = document.getElementById('vk-transcript-text');
                 if (transcriptEl) transcriptEl.textContent = vk.lastError;
+                setTimeout(() => App.focusVoiceKioskDictationInput(), 120);
             } else if (err === 'audio-capture') {
                 vk.listening = false;
-                vk.lastError = '⚠️ ไม่พบไมโครโฟน หรือมีแอปอื่นใช้ไมค์ค้างอยู่ — แตะวงกลมไมค์เพื่อลองใหม่';
-                App.updateVoiceKioskStatusUI();
-                const transcriptEl = document.getElementById('vk-transcript-text');
-                if (transcriptEl) transcriptEl.textContent = vk.lastError;
+                vk.audioCaptureRetryCount = (vk.audioCaptureRetryCount || 0) + 1;
+                if (vk.audioCaptureRetryCount <= 2) {
+                    // iOS Safari hadn't finished releasing the mic from the previous session — wait 700ms and retry cleanly
+                    vk.lastError = '🔄 กำลังรีเซ็ตช่องสัญญาณไมโครโฟนอัตโนมัติ...';
+                    const transcriptEl = document.getElementById('vk-transcript-text');
+                    if (transcriptEl) transcriptEl.textContent = vk.lastError;
+                    App.updateVoiceKioskStatusUI();
+                    setTimeout(() => {
+                        if (vk.active && !vk.sleeping && !vk.recognition) {
+                            App.startVoiceKioskListening();
+                        }
+                    }, 750);
+                } else {
+                    // Fallback to iOS Native Keyboard Dictation which works 100% of the time even when WebKit blocks web SpeechRecognition
+                    vk.iosDictationMode = true;
+                    vk.lastError = '📱 iPhone บล็อกไมค์เว็บชั่วคราว — ระบบเปิดช่องรับเสียงด้านล่างให้แล้ว กดปุ่มรูปไมค์ 🎙️ บนคีย์บอร์ด iPhone แล้วพูดชื่อสินค้าได้เลยครับ!';
+                    App.updateVoiceKioskStatusUI();
+                    const transcriptEl = document.getElementById('vk-transcript-text');
+                    if (transcriptEl) transcriptEl.textContent = vk.lastError;
+                    setTimeout(() => App.focusVoiceKioskDictationInput(), 150);
+                }
             } else if (err === 'network') {
                 vk.lastError = '⚠️ ระบบแปลเสียงต้องการอินเทอร์เน็ต กรุณาตรวจสอบสัญญาณ';
                 const transcriptEl = document.getElementById('vk-transcript-text');
                 if (transcriptEl) transcriptEl.textContent = vk.lastError;
             }
-            // 'no-speech' and 'aborted' are normal during quiet intervals; onend will auto-restart
         };
 
         recognition.onresult = (event) => {
@@ -9742,19 +9775,73 @@ const App = {
         App.renderVoiceKiosk();
     },
 
+    focusVoiceKioskDictationInput: () => {
+        const vk = App.voiceKioskState;
+        vk.iosDictationMode = true;
+        if (vk.recognition) {
+            try { vk.recognition.onend = null; vk.recognition.stop(); } catch (_) {}
+            vk.recognition = null;
+        }
+        vk.listening = false;
+        App.updateVoiceKioskStatusUI();
+        const inp = document.getElementById('vk-manual-query');
+        if (inp) {
+            inp.value = '';
+            inp.focus();
+            inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    },
+
+    onVoiceKioskOrbClick: () => {
+        const vk = App.voiceKioskState;
+        if (vk.sleeping) {
+            App.wakeVoiceKiosk();
+            return;
+        }
+        // Reset retry counters and start listening cleanly
+        vk.audioCaptureRetryCount = 0;
+        vk.iosDictationMode = false;
+        if (vk.listening && vk.recognition) {
+            // Already listening — flash a helpful prompt instead of crashing the iOS audio session
+            const transcriptEl = document.getElementById('vk-transcript-text');
+            if (transcriptEl) transcriptEl.textContent = '🎙️ ไมค์กำลังฟังอยู่ครับ พูดชื่อสินค้าได้เลย! (หรือกดปุ่ม "ใช้ไมค์คีย์บอร์ด iPhone" ด้านล่าง)';
+            return;
+        }
+        App.startVoiceKioskListening();
+    },
+
     updateVoiceKioskStatusUI: () => {
         const vk = App.voiceKioskState;
         const pill = document.getElementById('vk-status-pill');
-        if (!pill) return;
-        if (vk.sleeping) {
-            pill.className = 'vk-status-pill sleeping';
-            pill.innerHTML = `<span class="vk-status-dot"></span> พักประหยัดแบต (แตะหรือพูดเพื่อปลุก)`;
-        } else if (vk.listening) {
-            pill.className = 'vk-status-pill listening';
-            pill.innerHTML = `<span class="vk-status-dot"></span> กำลังฟังชื่อสินค้า...`;
-        } else {
-            pill.className = 'vk-status-pill';
-            pill.innerHTML = `<span class="vk-status-dot"></span> หยุดฟังชั่วคราว`;
+        if (pill) {
+            if (vk.sleeping) {
+                pill.className = 'vk-status-pill sleeping';
+                pill.innerHTML = `<span class="vk-status-dot"></span> พักประหยัดแบต (แตะหรือพูดเพื่อปลุก)`;
+            } else if (vk.listening) {
+                pill.className = 'vk-status-pill listening';
+                pill.innerHTML = `<span class="vk-status-dot"></span> กำลังฟังชื่อสินค้า...`;
+            } else if (vk.iosDictationMode) {
+                pill.className = 'vk-status-pill listening';
+                pill.innerHTML = `<span class="vk-status-dot"></span> โหมดไมค์คีย์บอร์ดมือถือ`;
+            } else {
+                pill.className = 'vk-status-pill';
+                pill.innerHTML = `<span class="vk-status-dot"></span> ไมค์หยุดพัก (แตะเพื่อเริ่มฟัง)`;
+            }
+        }
+        // Keep center stage orb & heading in sync with pill!
+        const orb = document.getElementById('vk-center-orb');
+        const orbIcon = document.getElementById('vk-center-orb-icon');
+        const heading = document.getElementById('vk-center-heading');
+        if (orb && !vk.sleeping) {
+            orb.classList.toggle('listening', Boolean(vk.listening || vk.iosDictationMode));
+        }
+        if (orbIcon && !vk.sleeping) {
+            orbIcon.textContent = (vk.listening || vk.iosDictationMode) ? 'mic' : 'mic_off';
+        }
+        if (heading && !vk.sleeping) {
+            heading.textContent = vk.iosDictationMode
+                ? 'กดรูปไมค์ 🎙️ บนคีย์บอร์ดมือถือแล้วพูดได้เลย'
+                : (vk.listening ? 'พูดชื่อสินค้าเพื่อดูราคาได้เลย' : 'ไมค์หยุดพักอยู่ — แตะวงกลมเพื่อเริ่มฟัง');
         }
     },
 
@@ -9830,18 +9917,22 @@ const App = {
 
         const sleepMin = Number.isFinite(Number(settings.voiceKioskSleepAfterMin)) ? Number(settings.voiceKioskSleepAfterMin) : 2;
         stage.innerHTML = `
-            <div class="vk-standby-card" onclick="App.startVoiceKioskListening()">
-                <div class="vk-mic-orb ${vk.listening ? 'listening' : ''}">
-                    <span class="material-symbols-rounded" style="font-size:56px;">${vk.listening ? 'mic' : 'mic_off'}</span>
+            <div class="vk-standby-card" onclick="App.onVoiceKioskOrbClick()">
+                <div id="vk-center-orb" class="vk-mic-orb ${(vk.listening || vk.iosDictationMode) ? 'listening' : ''}">
+                    <span id="vk-center-orb-icon" class="material-symbols-rounded" style="font-size:56px;">${(vk.listening || vk.iosDictationMode) ? 'mic' : 'mic_off'}</span>
                 </div>
-                <h2 style="font-size:24px; font-weight:900; color:#f8fafc; margin-bottom:6px;">
-                    ${vk.listening ? 'พูดชื่อสินค้าเพื่อดูราคาได้เลย' : 'ไมค์หยุดพักอยู่ — แตะเพื่อเริ่มฟัง'}
+                <h2 id="vk-center-heading" style="font-size:24px; font-weight:900; color:#f8fafc; margin-bottom:6px;">
+                    ${vk.iosDictationMode ? 'กดรูปไมค์ 🎙️ บนคีย์บอร์ดมือถือแล้วพูดได้เลย' : (vk.listening ? 'พูดชื่อสินค้าเพื่อดูราคาได้เลย' : 'ไมค์หยุดพักอยู่ — แตะวงกลมเพื่อเริ่มฟัง')}
                 </h2>
                 <p style="font-size:15px; color:#94a3b8; line-height:1.45;">
                     เมื่อพูดชื่อสินค้าที่ตรงกับฐานข้อมูล ระบบจะเด้งป๊อปอัพ <strong>รูป + ราคาเต็มจอ</strong> ทันที<br>
                     และเมื่อพูดชื่อสินค้าใหม่ ระบบจะแสดงสินค้านั้นทับขึ้นมาอัตโนมัติ
                 </p>
-                <div style="margin-top:14px; font-size:12.5px; color:#64748b; background:rgba(255,255,255,0.04); padding:6px 14px; border-radius:999px;">
+                <button type="button" onclick="event.stopPropagation(); App.focusVoiceKioskDictationInput();" style="margin-top:14px; background:#1e293b; color:#38bdf8; border:1.5px solid #0284c7; border-radius:999px; padding:8px 18px; font-size:14px; font-weight:800; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                    <span class="material-symbols-rounded" style="font-size:20px;">keyboard_voice</span>
+                    ใช้ไมค์คีย์บอร์ด iPhone / มือถือ (แม่นยำ 100%)
+                </button>
+                <div style="margin-top:10px; font-size:12px; color:#64748b; background:rgba(255,255,255,0.04); padding:5px 14px; border-radius:999px;">
                     🔋 พื้นหลังดำสนิทถนอมแบต • ${sleepMin > 0 ? `พักไมค์อัตโนมัติเมื่อเงียบครบ ${sleepMin} นาที` : 'เปิดฟังต่อเนื่องตลอด'}
                 </div>
             </div>
@@ -9952,7 +10043,7 @@ const App = {
                 </div>
                 <form class="vk-manual-input-row" onsubmit="event.preventDefault(); const inp=document.getElementById('vk-manual-query'); if(inp && inp.value.trim()){ App.handleVoiceKioskTranscript(inp.value.trim(), true); inp.value=''; }">
                     <input id="vk-manual-query" type="search" placeholder="แตะตรงนี้แล้วกด 🎙️ บนคีย์บอร์ดมือถือ หรือพิมพ์ชื่อสินค้า..."
-                        oninput="clearTimeout(App._vkInputTimer); const v=this.value.trim(); if(v.length>=2){ App._vkInputTimer=setTimeout(()=>{ App.handleVoiceKioskTranscript(v, false); }, 350); }">
+                        oninput="clearTimeout(App._vkInputTimer); const el=this; const v=el.value.trim(); if(v.length>=2){ App._vkInputTimer=setTimeout(()=>{ const m=App.matchProductFromVoiceTranscript(v); App.handleVoiceKioskTranscript(v, false); if(m){ el.value=''; } }, 450); }">
                     <button type="submit" class="primary-btn" style="padding:0 16px; border-radius:12px; font-size:14px; min-height:42px;">แสดงราคา</button>
                 </form>
             </footer>
