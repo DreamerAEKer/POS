@@ -1033,7 +1033,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.66 (28/11/2026)', // Move delivery/advance order button to Delivery section header
+    VERSION: '0.99.67 (28/11/2026)', // Move delivery/advance order button to Delivery section header
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1653,19 +1653,21 @@ const App = {
     // --- POS View ---
     renderPOSView: (container) => {
         container.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div class="pos-header-bar">
                 <h2>ขายสินค้า</h2>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+                <div class="pos-toolbar">
                     <select class="pos-sort-select" aria-label="เรียงสินค้าหน้าขาย" onchange="App.setPOSSortMode(this.value)">
                         <option value="no_barcode" ${(!DB.getSettings().posSortMode || DB.getSettings().posSortMode === 'no_barcode') ? 'selected' : ''}>ไม่มีบาร์โค้ดก่อน</option>
                         <option value="popular" ${DB.getSettings().posSortMode === 'popular' ? 'selected' : ''}>ขายบ่อยก่อน</option>
                         <option value="name" ${DB.getSettings().posSortMode === 'name' ? 'selected' : ''}>ชื่อ ก-ฮ</option>
                     </select>
-                    <button class="secondary-btn" style="display:flex; align-items:center; gap:5px;" onclick="App.showManualEntryModal()">
-                        <span class="material-symbols-rounded">edit_square</span> พิมพ์รายการเอง
+                    <button class="secondary-btn pos-action-btn" onclick="App.showManualEntryModal()">
+                        <span class="material-symbols-rounded">edit_square</span>
+                        <span>พิมพ์เอง</span>
                     </button>
-                    <button class="secondary-btn" style="display:flex; align-items:center; gap:5px; background:#ede9fe; color:#5b21b6; border:1px solid #ddd6fe;" onclick="App.openVoiceKiosk()">
-                        <span class="material-symbols-rounded">record_voice_over</span> ถามราคาด้วยเสียง
+                    <button class="secondary-btn pos-action-btn pos-voice-kiosk-btn" onclick="App.openVoiceKiosk()">
+                        <span class="material-symbols-rounded">record_voice_over</span>
+                        <span>ถามราคา</span>
                     </button>
                 </div>
             </div>
