@@ -118,13 +118,18 @@ assert.strictEqual(spoken[0], '10 บาท');
 // 4. Dedicated Voice Price Assistant Kiosk tests
 App.state.products = [
     { id: 'p1', name: 'ไข่ไก่ เบอร์ 2', price: 150, unitLabel: 'แผง', stock: 10 },
-    { id: 'p2', name: 'โค้ก กระป๋อง', price: 15, unitLabel: 'กระป๋อง', stock: 24 }
+    { id: 'p2', name: 'โค้ก กระป๋อง', price: 15, unitLabel: 'กระป๋อง', stock: 24 },
+    { id: 's1', name: 'สบู่นกแก้ว สีเขียว', group: 'สบู่', price: 15, unitLabel: 'ก้อน', stock: 12 },
+    { id: 's2', name: 'สบู่ลักส์ ชมพู', group: 'สบู่', price: 18, unitLabel: 'ก้อน', stock: 8 }
 ];
 const matchedEgg = App.matchProductFromVoiceTranscript('พี่ครับ ไข่ไก่ เบอร์ 2 ราคาเท่าไหร่ครับ');
 assert(matchedEgg && matchedEgg.id === 'p1', 'Voice Kiosk must match product name inside spoken question');
 
 const matchedCoke = App.matchProductFromVoiceTranscript('เอา โค้ก กระป๋อง กี่บาท');
 assert(matchedCoke && matchedCoke.id === 'p2', 'Voice Kiosk must match new product from natural speech');
+
+const matchedSoaps = App.matchProductsFromVoiceTranscript('สบู่');
+assert.strictEqual(matchedSoaps.length, 2, 'Spoken broad keyword/category like "สบู่" must return all matching products');
 
 spoken = [];
 mockSettings.voiceKioskSpeechMode = 'name_price';

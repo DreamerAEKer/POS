@@ -1033,7 +1033,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.69 (28/11/2026)', // Move delivery/advance order button to Delivery section header
+    VERSION: '0.99.70 (28/11/2026)', // Move delivery/advance order button to Delivery section header
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -9169,6 +9169,7 @@ const App = {
         sleeping: false,
         settingsOpen: false,
         currentProduct: null,
+        currentMatches: [],
         lastTranscript: '',
         lastError: '',
         lastMatchedKey: '',
@@ -9178,6 +9179,13 @@ const App = {
         popupTimer: null,
         popupCountdownInterval: null,
         popupRemainingSec: 0,
+        popupDurationSec: 8,
+        popupTouchPaused: false,
+        popupElapsedBeforePauseMs: 0,
+        popupStartedAt: 0,
+        touchResumeTimeout: null,
+        watchdogInterval: null,
+        lastMicEventAt: 0,
         sleepTimer: null,
         wakeLock: null,
         audioCtx: null,
@@ -9191,19 +9199,16 @@ const App = {
             App.alert('ปิดการใช้ไมโครโฟนไว้ในเมนูบัญชี\nแตะแถบบัญชีแล้วเปิด “ค้นหาด้วยเสียง” ก่อนครับ');
             return;
         }
-        // Release camera stream if active so iOS AVAudioSession isn't locked
         if (App.state.cameraScanner && App.state.cameraScanner.active) {
             App.closeCameraScanner();
         }
         App.closeModals();
-        // Pause main POS voice search if active so microphones don't conflict
         if (App.state.voiceListening) {
             App.state.voiceListening = false;
             try { App.voiceRecognition?.abort(); } catch (_) {}
             App.voiceRecognition = null;
             App.updateVoiceSearchButton();
         }
-        // NOTE: Do NOT call window.speechSynthesis.speak() right before recognition.start() on iOS Safari!
         if ('speechSynthesis' in window) {
             try { window.speechSynthesis.cancel(); } catch (_) {}
         }
@@ -9213,6 +9218,7 @@ const App = {
         vk.sleeping = false;
         vk.settingsOpen = false;
         vk.currentProduct = null;
+        vk.currentMatches = [];
         vk.lastTranscript = '';
         vk.lastError = '';
         vk.audioCaptureRetryCount = 0;
@@ -9220,6 +9226,7 @@ const App = {
         vk.lastMatchedKey = '';
         vk.lastMatchedAt = 0;
         vk.lastActivityAt = Date.now();
+        vk.lastMicEventAt = Date.now();
 
         const overlay = document.getElementById('voice-kiosk-overlay');
         if (!overlay) return;
@@ -9227,6 +9234,7 @@ const App = {
 
         App.renderVoiceKiosk();
         App.startVoiceKioskListening();
+        App.startVoiceKioskWatchdog();
     },
 
     closeVoiceKiosk: async () => {
@@ -9234,9 +9242,14 @@ const App = {
         vk.active = false;
         vk.listening = false;
         vk.sleeping = false;
+        vk.currentProduct = null;
+        vk.currentMatches = [];
         clearTimeout(vk.popupTimer);
         clearInterval(vk.popupCountdownInterval);
+        clearTimeout(vk.touchResumeTimeout);
         clearTimeout(vk.sleepTimer);
+        clearInterval(vk.watchdogInterval);
+        vk.watchdogInterval = null;
         App.stopVoiceKioskAutoWakeMic();
         if (vk.recognition) {
             try { vk.recognition.onend = null; vk.recognition.abort(); } catch (_) {}
@@ -9251,6 +9264,35 @@ const App = {
             overlay.classList.add('hidden');
             overlay.innerHTML = '';
         }
+    },
+
+    startVoiceKioskWatchdog: () => {
+        const vk = App.voiceKioskState;
+        clearInterval(vk.watchdogInterval);
+        vk.watchdogInterval = setInterval(() => {
+            if (!vk.active || vk.sleeping || vk.iosDictationMode || document.visibilityState !== 'visible') return;
+            // Don't interrupt while TTS is actively speaking
+            if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+                vk.lastMicEventAt = Date.now();
+                return;
+            }
+            const now = Date.now();
+            // If recognition object vanished or hasn't fired any event for >9 seconds, recycle it cleanly
+            if (!vk.recognition || (!vk.listening && now - vk.lastMicEventAt > 2500)) {
+                App.startVoiceKioskListening(true);
+            } else if (now - vk.lastMicEventAt > 9500) {
+                // Prevent iOS Safari zombie session (says listening=true but silently stopped capturing)
+                try {
+                    vk.recognition.onend = null;
+                    vk.recognition.stop();
+                } catch (_) {}
+                vk.recognition = null;
+                vk.listening = false;
+                setTimeout(() => {
+                    if (vk.active && !vk.sleeping && !vk.iosDictationMode) App.startVoiceKioskListening(true);
+                }, 380);
+            }
+        }, 2400);
     },
 
     requestVoiceKioskWakeLock: async () => {
@@ -9380,7 +9422,7 @@ const App = {
         vk.analyser = null;
     },
 
-    startVoiceKioskListening: () => {
+    startVoiceKioskListening: (forceRestart = false) => {
         const vk = App.voiceKioskState;
         if (!vk.active || vk.sleeping) return;
 
@@ -9395,9 +9437,7 @@ const App = {
             return;
         }
 
-        // When user taps the center mic orb while it's already listening, don't abort/restart it!
-        // Aborting and restarting synchronously on iOS Safari triggers error = 'audio-capture'.
-        if (vk.listening && vk.recognition) {
+        if (!forceRestart && vk.listening && vk.recognition) {
             return;
         }
 
@@ -9417,6 +9457,7 @@ const App = {
         const recognition = new SpeechRecognition();
         vk.recognition = recognition;
         vk.lastError = '';
+        vk.lastMicEventAt = Date.now();
         recognition.lang = 'th-TH';
         recognition.interimResults = true;
         recognition.maxAlternatives = 3;
@@ -9427,16 +9468,19 @@ const App = {
             vk.lastError = '';
             vk.audioCaptureRetryCount = 0;
             vk.iosDictationMode = false;
+            vk.lastMicEventAt = Date.now();
             App.updateVoiceKioskStatusUI();
         };
 
         recognition.onaudiostart = () => {
             vk.listening = true;
             vk.audioCaptureRetryCount = 0;
+            vk.lastMicEventAt = Date.now();
             App.updateVoiceKioskStatusUI();
         };
 
         recognition.onsoundstart = () => {
+            vk.lastMicEventAt = Date.now();
             const transcriptEl = document.getElementById('vk-transcript-text');
             if (transcriptEl && !vk.lastTranscript) {
                 transcriptEl.textContent = '🎙️ กำลังรับเสียงพูด...';
@@ -9445,17 +9489,16 @@ const App = {
 
         recognition.onend = () => {
             if (vk.recognition === recognition) vk.recognition = null;
+            vk.lastMicEventAt = Date.now();
             if (vk.active && !vk.sleeping && document.visibilityState === 'visible') {
-                // If user blocked permission or switched to iOS keyboard dictation mode, don't auto-restart loop
                 if (vk.iosDictationMode || (vk.lastError && (vk.lastError.includes('ไม่อนุญาต') || vk.lastError.includes('คีย์บอร์ด')))) {
                     vk.listening = false;
                     App.updateVoiceKioskStatusUI();
                     return;
                 }
-                // Wait 420ms on iOS so AVAudioSession finishes releasing the microphone hardware
                 setTimeout(() => {
-                    if (vk.active && !vk.sleeping && !vk.iosDictationMode) App.startVoiceKioskListening();
-                }, isIOS ? 420 : 140);
+                    if (vk.active && !vk.sleeping && !vk.iosDictationMode) App.startVoiceKioskListening(true);
+                }, isIOS ? 380 : 120);
             } else {
                 vk.listening = false;
                 App.updateVoiceKioskStatusUI();
@@ -9503,6 +9546,7 @@ const App = {
         };
 
         recognition.onresult = (event) => {
+            vk.lastMicEventAt = Date.now();
             let latestTranscript = '';
             let isFinal = false;
             const results = event.results || [];
@@ -9555,9 +9599,9 @@ const App = {
             .trim();
     },
 
-    matchProductFromVoiceTranscript: (rawSpeech) => {
+    matchProductsFromVoiceTranscript: (rawSpeech) => {
         const raw = App.normalizeThaiVoiceText(rawSpeech);
-        if (!raw) return null;
+        if (!raw) return [];
 
         // Strip common polite particles & question words so product name stands out
         const cleaned = raw
@@ -9566,37 +9610,44 @@ const App = {
             .trim();
 
         const query = cleaned || raw;
-        if (!query) return null;
+        if (!query) return [];
         const queryCompact = query.replace(/\s+/g, '');
 
         const products = App.state.products?.length ? App.state.products : DB.getProducts();
-        if (!products || !products.length) return null;
+        if (!products || !products.length) return [];
 
         const tokens = query.split(' ').filter(t => t.length >= 1);
-        let bestProduct = null;
-        let bestScore = 0;
+        const scored = [];
 
         for (let i = 0; i < products.length; i++) {
             const p = products[i];
             const pName = App.normalizeThaiVoiceText(p.name || '');
+            const pGroup = App.normalizeThaiVoiceText(p.group || '');
             if (!pName) continue;
             const pNameCompact = pName.replace(/\s+/g, '');
+            const pGroupCompact = pGroup.replace(/\s+/g, '');
             const pBarcode = String(p.barcode || '').trim().toLowerCase();
 
             let score = 0;
             if (pName === query || pNameCompact === queryCompact || (pBarcode && pBarcode === queryCompact)) {
-                score = 1200 + pName.length;
-            } else if (queryCompact.includes(pNameCompact) && pNameCompact.length >= 2) {
-                score = 800 + pNameCompact.length * 12;
+                score = 1500 + pName.length;
+            } else if (pGroupCompact && pGroupCompact === queryCompact) {
+                // Exact category match (e.g. "สบู่") -> show all products in this category!
+                score = 950;
             } else if (pNameCompact.startsWith(queryCompact) && queryCompact.length >= 2) {
-                score = 600 + queryCompact.length * 10;
+                score = 900 + queryCompact.length * 10;
             } else if (pNameCompact.includes(queryCompact) && queryCompact.length >= 2) {
-                score = 450 + queryCompact.length * 10;
+                score = 820 + queryCompact.length * 10;
+            } else if (pGroupCompact && pGroupCompact.includes(queryCompact) && queryCompact.length >= 2) {
+                score = 780 + queryCompact.length * 8;
+            } else if (queryCompact.includes(pNameCompact) && pNameCompact.length >= 2) {
+                // User spoke a sentence containing the full product name
+                score = 860 + pNameCompact.length * 12;
             } else if (tokens.length > 0) {
                 let matchedTokens = 0;
                 let tokenChars = 0;
                 for (const tk of tokens) {
-                    if (tk.length >= 2 && pNameCompact.includes(tk)) {
+                    if (tk.length >= 2 && (pNameCompact.includes(tk) || pGroupCompact.includes(tk))) {
                         matchedTokens++;
                         tokenChars += tk.length;
                     } else if (/^\d+$/.test(tk) && pName.split(' ').includes(tk)) {
@@ -9605,17 +9656,36 @@ const App = {
                     }
                 }
                 if (matchedTokens > 0) {
-                    score = matchedTokens * 130 + tokenChars * 10;
+                    score = matchedTokens * 140 + tokenChars * 10;
                 }
             }
 
-            if (score > bestScore) {
-                bestScore = score;
-                bestProduct = p;
+            if (score >= 130) {
+                scored.push({ product: p, score });
             }
         }
 
-        return bestScore >= 120 ? bestProduct : null;
+        scored.sort((a, b) => b.score - a.score || String(a.product.name || '').localeCompare(String(b.product.name || ''), 'th'));
+        if (!scored.length) return [];
+
+        const topScore = scored[0].score;
+        // If there is a unique exact match (score >= 1500) and the second item isn't also an exact match or substring extension, check if user asked a broad term
+        // When user says "สบู่", every soap product has pNameCompact.includes("สบู่") (score ~820-950). Return all matching items!
+        if (topScore >= 1500) {
+            const alsoContaining = scored.filter(s => s.score >= 780);
+            if (alsoContaining.length > 1 && queryCompact.length <= 8) {
+                return alsoContaining.slice(0, 30).map(s => s.product);
+            }
+            return [scored[0].product];
+        }
+
+        const strongMatches = scored.filter(s => s.score >= Math.max(240, topScore - 180));
+        return (strongMatches.length ? strongMatches : [scored[0]]).slice(0, 30).map(s => s.product);
+    },
+
+    matchProductFromVoiceTranscript: (rawSpeech) => {
+        const matches = App.matchProductsFromVoiceTranscript(rawSpeech);
+        return matches.length > 0 ? matches[0] : null;
     },
 
     handleVoiceKioskTranscript: (spokenText, isFinal = false) => {
@@ -9630,8 +9700,8 @@ const App = {
             transcriptEl.textContent = `🎙️ ได้ยิน: “${spokenText}”`;
         }
 
-        const matched = App.matchProductFromVoiceTranscript(spokenText);
-        if (!matched) {
+        const matches = App.matchProductsFromVoiceTranscript(spokenText);
+        if (!matches.length) {
             if (transcriptEl) {
                 transcriptEl.textContent = `🎙️ ได้ยิน: “${spokenText}” (ยังไม่พบชื่อสินค้าที่ตรงกัน)`;
             }
@@ -9639,18 +9709,19 @@ const App = {
         }
 
         const now = Date.now();
-        const matchKey = `${matched.id}:${spokenText}`;
-        // Avoid repeating the exact same interim match within 1.8s, but immediately replace when a new product is spoken
-        if (vk.currentProduct && vk.currentProduct.id === matched.id && (now - vk.lastMatchedAt < 1800) && !isFinal) {
-            return;
-        }
-        if (vk.lastMatchedKey === matchKey && (now - vk.lastMatchedAt < 2200)) {
+        const idsKey = matches.map(m => m.id).join(',');
+        const matchKey = `${idsKey}:${spokenText}`;
+        if (vk.lastMatchedKey === matchKey && (now - vk.lastMatchedAt < 2000) && !isFinal) {
             return;
         }
 
         vk.lastMatchedKey = matchKey;
         vk.lastMatchedAt = now;
-        App.showVoiceKioskProductPopup(matched);
+        if (matches.length === 1) {
+            App.showVoiceKioskProductPopup(matches[0]);
+        } else {
+            App.showVoiceKioskMatchesPopup(matches, spokenText);
+        }
     },
 
     speakVoiceKioskProduct: (product) => {
@@ -9708,43 +9779,145 @@ const App = {
         } catch (_) {}
     },
 
-    showVoiceKioskProductPopup: (product) => {
+    startVoiceKioskPopupCountdown: () => {
+        const vk = App.voiceKioskState;
+        clearTimeout(vk.popupTimer);
+        clearInterval(vk.popupCountdownInterval);
+        clearTimeout(vk.touchResumeTimeout);
+
+        const durationSetting = Number(DB.getSettings().voiceKioskPopupDurationSec);
+        const durationSec = Number.isFinite(durationSetting) ? durationSetting : 8;
+        vk.popupDurationSec = durationSec;
+        vk.popupRemainingSec = durationSec;
+        vk.popupTouchPaused = false;
+
+        if (durationSec <= 0) return;
+
+        const totalMs = durationSec * 1000;
+        let lastTickAt = Date.now();
+        let remainingMs = totalMs;
+
+        vk.popupCountdownInterval = setInterval(() => {
+            if (!vk.active || (!vk.currentProduct && (!vk.currentMatches || !vk.currentMatches.length))) {
+                clearInterval(vk.popupCountdownInterval);
+                return;
+            }
+            const now = Date.now();
+            if (vk.popupTouchPaused) {
+                // While user is touching or scrolling, keep countdown frozen and reset to full duration!
+                lastTickAt = now;
+                remainingMs = totalMs;
+                const fillEl = document.getElementById('vk-popup-timer-fill');
+                if (fillEl) fillEl.style.width = '100%';
+                const secEl = document.getElementById('vk-popup-sec-label');
+                if (secEl) secEl.textContent = '🖐️ หยุดนับเวลาขณะแตะเลื่อนดู';
+                return;
+            }
+
+            const delta = now - lastTickAt;
+            lastTickAt = now;
+            remainingMs = Math.max(0, remainingMs - delta);
+            vk.popupRemainingSec = Math.ceil(remainingMs / 1000);
+
+            const fillEl = document.getElementById('vk-popup-timer-fill');
+            if (fillEl) {
+                fillEl.style.width = `${(remainingMs / totalMs) * 100}%`;
+            }
+            const secEl = document.getElementById('vk-popup-sec-label');
+            if (secEl) {
+                secEl.textContent = `ค้างอีก ${vk.popupRemainingSec} วิ`;
+            }
+
+            if (remainingMs <= 0) {
+                clearInterval(vk.popupCountdownInterval);
+                vk.currentProduct = null;
+                vk.currentMatches = [];
+                App.renderVoiceKioskStage();
+            }
+        }, 100);
+    },
+
+    pauseVoiceKioskCountdownOnTouch: () => {
+        const vk = App.voiceKioskState;
+        if (!vk.active) return;
+        App.resetVoiceKioskSleepTimer();
+        clearTimeout(vk.touchResumeTimeout);
+        vk.popupTouchPaused = true;
+    },
+
+    resumeVoiceKioskCountdownAfterTouch: () => {
+        const vk = App.voiceKioskState;
+        if (!vk.active) return;
+        clearTimeout(vk.touchResumeTimeout);
+        // Wait 1.2s after the user finishes touching/scrolling before starting the countdown from full duration
+        vk.touchResumeTimeout = setTimeout(() => {
+            vk.popupTouchPaused = false;
+        }, 1200);
+    },
+
+    showVoiceKioskProductPopup: (product, fromMultiList = false) => {
         const vk = App.voiceKioskState;
         if (!vk.active || !product) return;
 
         vk.currentProduct = product;
-        clearTimeout(vk.popupTimer);
-        clearInterval(vk.popupCountdownInterval);
-
-        const durationSetting = Number(DB.getSettings().voiceKioskPopupDurationSec);
-        const durationSec = Number.isFinite(durationSetting) ? durationSetting : 8;
-        vk.popupRemainingSec = durationSec;
+        if (!fromMultiList) {
+            vk.currentMatches = [];
+        }
 
         App.renderVoiceKioskStage();
         App.speakVoiceKioskProduct(product);
+        App.startVoiceKioskPopupCountdown();
+    },
 
-        if (durationSec > 0) {
-            const startedAt = Date.now();
-            const totalMs = durationSec * 1000;
-            vk.popupCountdownInterval = setInterval(() => {
-                const elapsed = Date.now() - startedAt;
-                const remainingMs = Math.max(0, totalMs - elapsed);
-                vk.popupRemainingSec = Math.ceil(remainingMs / 1000);
-                const fillEl = document.getElementById('vk-popup-timer-fill');
-                if (fillEl) {
-                    fillEl.style.width = `${(remainingMs / totalMs) * 100}%`;
-                }
-                const secEl = document.getElementById('vk-popup-sec-label');
-                if (secEl) {
-                    secEl.textContent = `ค้างอีก ${vk.popupRemainingSec} วิ`;
-                }
-            }, 100);
+    showVoiceKioskMatchesPopup: (matches, queryTitle = '') => {
+        const vk = App.voiceKioskState;
+        if (!vk.active || !Array.isArray(matches) || !matches.length) return;
 
-            vk.popupTimer = setTimeout(() => {
-                clearInterval(vk.popupCountdownInterval);
-                vk.currentProduct = null;
-                App.renderVoiceKioskStage();
-            }, totalMs);
+        vk.currentProduct = null;
+        vk.currentMatches = matches;
+        vk.currentMatchesTitle = queryTitle;
+
+        App.renderVoiceKioskStage();
+        // Speak a short summary if speech is enabled
+        const mode = DB.getSettings().voiceKioskSpeechMode || 'name_price';
+        if (mode !== 'mute' && 'speechSynthesis' in window) {
+            try {
+                const synth = window.speechSynthesis;
+                if (synth.paused) synth.resume();
+                synth.cancel();
+                const text = `พบ ${queryTitle} ${matches.length} รายการ เลื่อนดูหรือแตะที่สินค้าเพื่อฟังราคาได้ครับ`;
+                const utt = new SpeechSynthesisUtterance(text);
+                utt.lang = 'th-TH';
+                utt.rate = 1.05;
+                if (vk.recognition) { try { vk.recognition.abort(); } catch (_) {} }
+                utt.onend = () => {
+                    if (vk.active && !vk.sleeping && !vk.recognition) {
+                        setTimeout(() => App.startVoiceKioskListening(true), 150);
+                    }
+                };
+                synth.speak(utt);
+            } catch (_) {}
+        }
+        App.startVoiceKioskPopupCountdown();
+    },
+
+    backToVoiceKioskMatchesList: () => {
+        const vk = App.voiceKioskState;
+        if (!vk.currentMatches || vk.currentMatches.length <= 1) {
+            App.dismissVoiceKioskPopup();
+            return;
+        }
+        vk.currentProduct = null;
+        App.renderVoiceKioskStage();
+        App.startVoiceKioskPopupCountdown();
+    },
+
+    selectVoiceKioskMatchById: (productId) => {
+        const vk = App.voiceKioskState;
+        const found = (vk.currentMatches || []).find(p => String(p.id) === String(productId))
+            || (App.state.products || []).find(p => String(p.id) === String(productId));
+        if (found) {
+            App.showVoiceKioskProductPopup(found, true);
         }
     },
 
@@ -9752,7 +9925,9 @@ const App = {
         const vk = App.voiceKioskState;
         clearTimeout(vk.popupTimer);
         clearInterval(vk.popupCountdownInterval);
+        clearTimeout(vk.touchResumeTimeout);
         vk.currentProduct = null;
+        vk.currentMatches = [];
         App.renderVoiceKioskStage();
     },
 
@@ -9857,16 +10032,28 @@ const App = {
             const unitLabel = p.unitLabel || 'ชิ้น';
             const stock = Number(p.stock) || 0;
             const comp = App.calcPriceComparison(p);
+            const hasMultiBack = Array.isArray(vk.currentMatches) && vk.currentMatches.length > 1;
 
             stage.innerHTML = `
-                <div class="vk-product-popup" onclick="App.speakVoiceKioskProduct(App.voiceKioskState.currentProduct)">
+                <div class="vk-product-popup"
+                    ontouchstart="App.pauseVoiceKioskCountdownOnTouch()"
+                    ontouchmove="App.pauseVoiceKioskCountdownOnTouch()"
+                    ontouchend="App.resumeVoiceKioskCountdownAfterTouch()"
+                    onmousedown="App.pauseVoiceKioskCountdownOnTouch()"
+                    onmouseup="App.resumeVoiceKioskCountdownAfterTouch()"
+                    onclick="App.speakVoiceKioskProduct(App.voiceKioskState.currentProduct)">
                     ${durationSec > 0 ? `
                         <div class="vk-popup-timer-bar">
                             <div id="vk-popup-timer-fill" class="vk-popup-timer-fill" style="width:100%;"></div>
                         </div>
                     ` : ''}
 
-                    <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-size:13px; color:#94a3b8;">
+                    <div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:13px; color:#94a3b8;">
+                        ${hasMultiBack ? `
+                            <button type="button" onclick="event.stopPropagation(); App.backToVoiceKioskMatchesList();" style="background:#1e293b; color:#38bdf8; border:1px solid #0284c7; border-radius:999px; padding:4px 12px; font-size:13px; font-weight:800; min-height:32px; display:inline-flex; align-items:center; gap:4px;">
+                                ← กลับดูทั้งหมด (${vk.currentMatches.length})
+                            </button>
+                        ` : ''}
                         <span id="vk-popup-sec-label" style="background:rgba(255,255,255,0.08); padding:4px 10px; border-radius:999px; font-weight:700;">
                             ${durationSec > 0 ? `ค้างอีก ${vk.popupRemainingSec || durationSec} วิ` : '📌 แสดงค้างตลอด (จนกว่าจะพูดชื่อใหม่)'}
                         </span>
@@ -9889,6 +10076,56 @@ const App = {
                         ${p.location ? `<span class="vk-badge location">📍 จุดวาง: ${Utils.escapeHTML(p.location)}</span>` : ''}
                         ${comp && comp.hasWholesale ? `<span class="vk-badge wholesale">📦 ยกแพ็ค (${comp.wholesaleQty} ${Utils.escapeHTML(comp.unitLabel)}) ฿${Utils.formatCurrency(comp.wholesalePrice)}</span>` : ''}
                         <span class="vk-badge">คงเหลือ ${stock} ${Utils.escapeHTML(unitLabel)}</span>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        if (Array.isArray(vk.currentMatches) && vk.currentMatches.length > 1) {
+            const list = vk.currentMatches;
+            stage.innerHTML = `
+                <div class="vk-multi-popup"
+                    ontouchstart="App.pauseVoiceKioskCountdownOnTouch()"
+                    ontouchmove="App.pauseVoiceKioskCountdownOnTouch()"
+                    ontouchend="App.resumeVoiceKioskCountdownAfterTouch()"
+                    onmousedown="App.pauseVoiceKioskCountdownOnTouch()"
+                    onmouseup="App.resumeVoiceKioskCountdownAfterTouch()">
+                    ${durationSec > 0 ? `
+                        <div class="vk-popup-timer-bar">
+                            <div id="vk-popup-timer-fill" class="vk-popup-timer-fill" style="width:100%;"></div>
+                        </div>
+                    ` : ''}
+                    <div class="vk-multi-header">
+                        <div class="vk-multi-title">
+                            <span>📦 พบ “${Utils.escapeHTML(vk.currentMatchesTitle || vk.lastTranscript)}” (${list.length} รายการ)</span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span id="vk-popup-sec-label" style="background:rgba(255,255,255,0.08); color:#cbd5e1; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700;">
+                                ${durationSec > 0 ? `ค้างอีก ${vk.popupRemainingSec || durationSec} วิ` : '📌 ค้างตลอด'}
+                            </span>
+                            <button type="button" onclick="App.dismissVoiceKioskPopup()" style="background:rgba(255,255,255,0.12); color:#cbd5e1; border:none; border-radius:999px; padding:4px 11px; font-size:12.5px; font-weight:700; min-height:32px;">
+                                ปิด ✕
+                            </button>
+                        </div>
+                    </div>
+                    <div style="font-size:12.5px; color:#94a3b8; margin-top:-4px;">
+                        👆 เลื่อนขึ้น-ลงเพื่อดูสินค้าทั้งหมด (เวลานับถอยหลังจะหยุดอัตโนมัติขณะแตะเลื่อน) • แตะช่องสินค้าเพื่อดูเต็มจอและฟังราคา
+                    </div>
+                    <div class="vk-multi-scroll" onscroll="App.pauseVoiceKioskCountdownOnTouch(); App.resumeVoiceKioskCountdownAfterTouch();">
+                        ${list.map(item => {
+                            const unit = item.unitLabel || 'ชิ้น';
+                            return `
+                                <div class="vk-multi-item-card" onclick="App.selectVoiceKioskMatchById('${Utils.escapeHTML(item.id)}')">
+                                    <div class="vk-multi-item-img">
+                                        ${item.image ? `<img src="${item.image}" alt="${Utils.escapeHTML(item.name)}">` : '<span class="material-symbols-rounded">inventory_2</span>'}
+                                    </div>
+                                    <div class="vk-multi-item-name">${Utils.escapeHTML(item.name)}</div>
+                                    <div class="vk-multi-item-price">฿${Utils.formatCurrency(item.price)}</div>
+                                    <div class="vk-multi-item-meta">ต่อ ${Utils.escapeHTML(unit)} • เหลือ ${Number(item.stock) || 0}</div>
+                                </div>
+                            `;
+                        }).join('')}
                     </div>
                 </div>
             `;
