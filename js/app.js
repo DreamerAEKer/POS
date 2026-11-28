@@ -1033,7 +1033,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.67 (28/11/2026)', // Move delivery/advance order button to Delivery section header
+    VERSION: '0.99.68 (28/11/2026)', // Move delivery/advance order button to Delivery section header
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -9170,6 +9170,7 @@ const App = {
         settingsOpen: false,
         currentProduct: null,
         lastTranscript: '',
+        lastError: '',
         lastMatchedKey: '',
         lastMatchedAt: 0,
         lastActivityAt: 0,
@@ -9185,9 +9186,9 @@ const App = {
         vadInterval: null
     },
 
-    openVoiceKiosk: async () => {
+    openVoiceKiosk: () => {
         if (DB.getSettings().microphoneEnabled === false) {
-            await App.alert('ปิดการใช้ไมโครโฟนไว้ในเมนูบัญชี\nแตะแถบบัญชีแล้วเปิด “ค้นหาด้วยเสียง” ก่อนครับ');
+            App.alert('ปิดการใช้ไมโครโฟนไว้ในเมนูบัญชี\nแตะแถบบัญชีแล้วเปิด “ค้นหาด้วยเสียง” ก่อนครับ');
             return;
         }
         App.closeModals();
@@ -9197,14 +9198,10 @@ const App = {
             try { App.voiceRecognition?.abort(); } catch (_) {}
             App.updateVoiceSearchButton();
         }
-        // Unlock SpeechSynthesis on user tap gesture
+        // NOTE: Do NOT call window.speechSynthesis.speak() right before recognition.start() on iOS Safari!
+        // iOS Safari switches the AVAudioSession to playback and mutes/aborts SpeechRecognition.
         if ('speechSynthesis' in window) {
-            try {
-                if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-                const unlockUtt = new SpeechSynthesisUtterance('');
-                unlockUtt.volume = 0;
-                window.speechSynthesis.speak(unlockUtt);
-            } catch (_) {}
+            try { window.speechSynthesis.cancel(); } catch (_) {}
         }
 
         const vk = App.voiceKioskState;
@@ -9213,6 +9210,7 @@ const App = {
         vk.settingsOpen = false;
         vk.currentProduct = null;
         vk.lastTranscript = '';
+        vk.lastError = '';
         vk.lastMatchedKey = '';
         vk.lastMatchedAt = 0;
         vk.lastActivityAt = Date.now();
@@ -9221,8 +9219,10 @@ const App = {
         if (!overlay) return;
         overlay.classList.remove('hidden');
 
+        // CRITICAL for iOS Safari / Mobile Chrome: Call startVoiceKioskListening() SYNCHRONOUSLY
+        // inside the user's tap gesture (before any await) so the browser grants microphone capture!
         App.renderVoiceKiosk();
-        await App.startVoiceKioskListening();
+        App.startVoiceKioskListening();
     },
 
     closeVoiceKiosk: async () => {
@@ -9301,14 +9301,15 @@ const App = {
         }
     },
 
-    wakeVoiceKiosk: async () => {
+    wakeVoiceKiosk: () => {
         const vk = App.voiceKioskState;
         if (!vk.active) return;
         App.stopVoiceKioskAutoWakeMic();
         vk.sleeping = false;
+        vk.lastError = '';
         vk.lastActivityAt = Date.now();
         App.renderVoiceKiosk();
-        await App.startVoiceKioskListening();
+        App.startVoiceKioskListening();
     },
 
     startVoiceKioskAutoWakeMic: async () => {
@@ -9375,17 +9376,17 @@ const App = {
         vk.analyser = null;
     },
 
-    startVoiceKioskListening: async () => {
+    startVoiceKioskListening: () => {
         const vk = App.voiceKioskState;
         if (!vk.active || vk.sleeping) return;
 
         App.stopVoiceKioskAutoWakeMic();
-        await App.requestVoiceKioskWakeLock();
         App.resetVoiceKioskSleepTimer();
 
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRecognition) {
             vk.listening = false;
+            vk.lastError = 'เบราว์เซอร์นี้ไม่รองรับการแปลงเสียงพูด กรุณาใช้ช่องพิมพ์/ไมค์คีย์บอร์ดด้านล่าง';
             App.renderVoiceKiosk();
             return;
         }
@@ -9395,25 +9396,51 @@ const App = {
             vk.recognition = null;
         }
 
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
         const recognition = new SpeechRecognition();
         vk.recognition = recognition;
-        vk.listening = true;
+        vk.lastError = '';
         recognition.lang = 'th-TH';
         recognition.interimResults = true;
-        recognition.maxAlternatives = 1;
-        recognition.continuous = true;
+        recognition.maxAlternatives = 3;
+        // iOS Safari works much more reliably with single-utterance auto-restart
+        // than continuous=true which often stalls silently after the first pause.
+        recognition.continuous = !isIOS;
 
         recognition.onstart = () => {
             vk.listening = true;
+            vk.lastError = '';
             App.updateVoiceKioskStatusUI();
+            const orb = document.querySelector('.vk-mic-orb');
+            if (orb && !vk.sleeping) orb.classList.add('listening');
+        };
+
+        recognition.onaudiostart = () => {
+            vk.listening = true;
+            App.updateVoiceKioskStatusUI();
+        };
+
+        recognition.onsoundstart = () => {
+            const transcriptEl = document.getElementById('vk-transcript-text');
+            if (transcriptEl && !vk.lastTranscript) {
+                transcriptEl.textContent = '🎙️ กำลังรับเสียงพูด...';
+            }
         };
 
         recognition.onend = () => {
             if (vk.recognition === recognition) vk.recognition = null;
             if (vk.active && !vk.sleeping && document.visibilityState === 'visible') {
+                // If user blocked permission, don't infinite-loop restart
+                if (vk.lastError && vk.lastError.includes('ไม่อนุญาต')) {
+                    vk.listening = false;
+                    App.updateVoiceKioskStatusUI();
+                    return;
+                }
                 setTimeout(() => {
                     if (vk.active && !vk.sleeping) App.startVoiceKioskListening();
-                }, 120);
+                }, isIOS ? 180 : 100);
             } else {
                 vk.listening = false;
                 App.updateVoiceKioskStatusUI();
@@ -9421,27 +9448,82 @@ const App = {
         };
 
         recognition.onerror = (event) => {
-            if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+            const err = event?.error || '';
+            if (err === 'not-allowed' || err === 'service-not-allowed') {
                 vk.listening = false;
+                vk.lastError = '⚠️ เบราว์เซอร์ยังไม่อนุญาตไมโครโฟน หรือปิด Siri/Dictation — แตะวงกลมไมค์เพื่อขอสิทธิ์อีกครั้ง หรือแตะช่องด้านล่างแล้วกดรูปไมค์บนคีย์บอร์ดมือถือได้เลย';
                 App.updateVoiceKioskStatusUI();
+                const transcriptEl = document.getElementById('vk-transcript-text');
+                if (transcriptEl) transcriptEl.textContent = vk.lastError;
+            } else if (err === 'audio-capture') {
+                vk.listening = false;
+                vk.lastError = '⚠️ ไม่พบไมโครโฟน หรือมีแอปอื่นใช้ไมค์ค้างอยู่ — แตะวงกลมไมค์เพื่อลองใหม่';
+                App.updateVoiceKioskStatusUI();
+                const transcriptEl = document.getElementById('vk-transcript-text');
+                if (transcriptEl) transcriptEl.textContent = vk.lastError;
+            } else if (err === 'network') {
+                vk.lastError = '⚠️ ระบบแปลเสียงต้องการอินเทอร์เน็ต กรุณาตรวจสอบสัญญาณ';
+                const transcriptEl = document.getElementById('vk-transcript-text');
+                if (transcriptEl) transcriptEl.textContent = vk.lastError;
             }
+            // 'no-speech' and 'aborted' are normal during quiet intervals; onend will auto-restart
         };
 
         recognition.onresult = (event) => {
-            const latestResult = event.results?.[event.results.length - 1];
-            const spoken = String(latestResult?.[0]?.transcript || '').trim();
-            if (!spoken) return;
-            App.handleVoiceKioskTranscript(spoken, Boolean(latestResult?.isFinal));
+            let latestTranscript = '';
+            let isFinal = false;
+            const results = event.results || [];
+            if (results.length > 0) {
+                const lastRes = results[results.length - 1];
+                isFinal = Boolean(lastRes?.isFinal);
+                latestTranscript = String(lastRes?.[0]?.transcript || '').trim();
+            }
+            if (!latestTranscript) {
+                latestTranscript = Array.from(results)
+                    .slice(event.resultIndex || 0)
+                    .map(r => r?.[0]?.transcript || '')
+                    .join(' ')
+                    .trim();
+            }
+            if (!latestTranscript) return;
+            App.handleVoiceKioskTranscript(latestTranscript, isFinal);
         };
 
+        // Call recognition.start() synchronously before any async wakeLock promise!
         try {
             recognition.start();
+            vk.listening = true;
             App.updateVoiceKioskStatusUI();
-        } catch (_) {}
+        } catch (err) {
+            vk.listening = false;
+            App.updateVoiceKioskStatusUI();
+        }
+
+        // Request screen wake lock asynchronously AFTER recognition.start()
+        App.requestVoiceKioskWakeLock();
+    },
+
+    normalizeThaiVoiceText: (str) => {
+        return String(str || '')
+            .toLowerCase()
+            .replace(/หนึ่ง/g, '1')
+            .replace(/สอง/g, '2')
+            .replace(/สาม/g, '3')
+            .replace(/สี่/g, '4')
+            .replace(/ห้า/g, '5')
+            .replace(/หก/g, '6')
+            .replace(/เจ็ด/g, '7')
+            .replace(/แปด/g, '8')
+            .replace(/เก้า/g, '9')
+            .replace(/ศูนย์/g, '0')
+            .replace(/สิบ/g, '10')
+            .replace(/[()\[\]{}"'.,\-_/\\]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
     },
 
     matchProductFromVoiceTranscript: (rawSpeech) => {
-        const raw = String(rawSpeech || '').trim().toLowerCase();
+        const raw = App.normalizeThaiVoiceText(rawSpeech);
         if (!raw) return null;
 
         // Strip common polite particles & question words so product name stands out
@@ -9452,41 +9534,45 @@ const App = {
 
         const query = cleaned || raw;
         if (!query) return null;
+        const queryCompact = query.replace(/\s+/g, '');
 
         const products = App.state.products?.length ? App.state.products : DB.getProducts();
         if (!products || !products.length) return null;
 
-        const tokens = query.split(' ').filter(t => t.length >= 2);
+        const tokens = query.split(' ').filter(t => t.length >= 1);
         let bestProduct = null;
         let bestScore = 0;
 
         for (let i = 0; i < products.length; i++) {
             const p = products[i];
-            const pName = String(p.name || '').trim().toLowerCase();
+            const pName = App.normalizeThaiVoiceText(p.name || '');
             if (!pName) continue;
+            const pNameCompact = pName.replace(/\s+/g, '');
             const pBarcode = String(p.barcode || '').trim().toLowerCase();
 
             let score = 0;
-            if (pName === query || (pBarcode && pBarcode === query)) {
-                score = 1000 + pName.length;
-            } else if (query.includes(pName) && pName.length >= 2) {
-                // User spoke a sentence containing the full product name
-                score = 700 + pName.length * 10;
-            } else if (pName.startsWith(query) && query.length >= 2) {
-                score = 550 + query.length * 10;
-            } else if (pName.includes(query) && query.length >= 2) {
-                score = 400 + query.length * 10;
+            if (pName === query || pNameCompact === queryCompact || (pBarcode && pBarcode === queryCompact)) {
+                score = 1200 + pName.length;
+            } else if (queryCompact.includes(pNameCompact) && pNameCompact.length >= 2) {
+                score = 800 + pNameCompact.length * 12;
+            } else if (pNameCompact.startsWith(queryCompact) && queryCompact.length >= 2) {
+                score = 600 + queryCompact.length * 10;
+            } else if (pNameCompact.includes(queryCompact) && queryCompact.length >= 2) {
+                score = 450 + queryCompact.length * 10;
             } else if (tokens.length > 0) {
                 let matchedTokens = 0;
                 let tokenChars = 0;
                 for (const tk of tokens) {
-                    if (pName.includes(tk)) {
+                    if (tk.length >= 2 && pNameCompact.includes(tk)) {
                         matchedTokens++;
                         tokenChars += tk.length;
+                    } else if (/^\d+$/.test(tk) && pName.split(' ').includes(tk)) {
+                        matchedTokens++;
+                        tokenChars += 2;
                     }
                 }
                 if (matchedTokens > 0) {
-                    score = matchedTokens * 120 + tokenChars * 8;
+                    score = matchedTokens * 130 + tokenChars * 10;
                 }
             }
 
@@ -9512,7 +9598,12 @@ const App = {
         }
 
         const matched = App.matchProductFromVoiceTranscript(spokenText);
-        if (!matched) return;
+        if (!matched) {
+            if (transcriptEl) {
+                transcriptEl.textContent = `🎙️ ได้ยิน: “${spokenText}” (ยังไม่พบชื่อสินค้าที่ตรงกัน)`;
+            }
+            return;
+        }
 
         const now = Date.now();
         const matchKey = `${matched.id}:${spokenText}`;
@@ -9561,9 +9652,23 @@ const App = {
                     const thaiVoice = voices.find(v => v.lang && (v.lang.toLowerCase().startsWith('th') || v.lang.toLowerCase().includes('th')));
                     if (thaiVoice) utterance.voice = thaiVoice;
 
+                    // Pause SpeechRecognition while TTS is speaking so the mic doesn't hear itself or get killed by iOS audio session, then auto-resume when TTS finishes
+                    const vk = App.voiceKioskState;
+                    if (vk.active && !vk.sleeping && vk.recognition) {
+                        try { vk.recognition.abort(); } catch (_) {}
+                    }
+
                     App._currentPriceUtterance = utterance;
-                    utterance.onend = () => { if (App._currentPriceUtterance === utterance) App._currentPriceUtterance = null; };
-                    utterance.onerror = () => { if (App._currentPriceUtterance === utterance) App._currentPriceUtterance = null; };
+                    const resumeMicAfterSpeech = () => {
+                        if (App._currentPriceUtterance === utterance) App._currentPriceUtterance = null;
+                        if (vk.active && !vk.sleeping) {
+                            setTimeout(() => {
+                                if (vk.active && !vk.sleeping && !vk.recognition) App.startVoiceKioskListening();
+                            }, 150);
+                        }
+                    };
+                    utterance.onend = resumeMicAfterSpeech;
+                    utterance.onerror = resumeMicAfterSpeech;
                     synth.speak(utterance);
                 } catch (_) {}
             }, 45);
@@ -9846,7 +9951,8 @@ const App = {
                     ` : ''}
                 </div>
                 <form class="vk-manual-input-row" onsubmit="event.preventDefault(); const inp=document.getElementById('vk-manual-query'); if(inp && inp.value.trim()){ App.handleVoiceKioskTranscript(inp.value.trim(), true); inp.value=''; }">
-                    <input id="vk-manual-query" type="search" placeholder="หรือพิมพ์/สแกนชื่อสินค้าตรงนี้เพื่อทดสอบแสดงป๊อปอัพ...">
+                    <input id="vk-manual-query" type="search" placeholder="แตะตรงนี้แล้วกด 🎙️ บนคีย์บอร์ดมือถือ หรือพิมพ์ชื่อสินค้า..."
+                        oninput="clearTimeout(App._vkInputTimer); const v=this.value.trim(); if(v.length>=2){ App._vkInputTimer=setTimeout(()=>{ App.handleVoiceKioskTranscript(v, false); }, 350); }">
                     <button type="submit" class="primary-btn" style="padding:0 16px; border-radius:12px; font-size:14px; min-height:42px;">แสดงราคา</button>
                 </form>
             </footer>
