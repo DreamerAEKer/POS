@@ -115,4 +115,32 @@ App.speakPrice(10, true);
 assert.strictEqual(spoken.length, 1, 'speakPrice with force=true must speak even during payment modal');
 assert.strictEqual(spoken[0], '10 บาท');
 
+// 4. Dedicated Voice Price Assistant Kiosk tests
+App.state.products = [
+    { id: 'p1', name: 'ไข่ไก่ เบอร์ 2', price: 150, unitLabel: 'แผง', stock: 10 },
+    { id: 'p2', name: 'โค้ก กระป๋อง', price: 15, unitLabel: 'กระป๋อง', stock: 24 }
+];
+const matchedEgg = App.matchProductFromVoiceTranscript('พี่ครับ ไข่ไก่ เบอร์ 2 ราคาเท่าไหร่ครับ');
+assert(matchedEgg && matchedEgg.id === 'p1', 'Voice Kiosk must match product name inside spoken question');
+
+const matchedCoke = App.matchProductFromVoiceTranscript('เอา โค้ก กระป๋อง กี่บาท');
+assert(matchedCoke && matchedCoke.id === 'p2', 'Voice Kiosk must match new product from natural speech');
+
+spoken = [];
+mockSettings.voiceKioskSpeechMode = 'name_price';
+App.speakVoiceKioskProduct(matchedEgg);
+assert.strictEqual(spoken.length, 1);
+assert(spoken[0].includes('ไข่ไก่ เบอร์ 2') && spoken[0].includes('150 บาท'), 'name_price mode must speak both name and price');
+
+spoken = [];
+mockSettings.voiceKioskSpeechMode = 'price_only';
+App.speakVoiceKioskProduct(matchedCoke);
+assert.strictEqual(spoken.length, 1);
+assert.strictEqual(spoken[0], '15 บาท', 'price_only mode must speak only the price');
+
+spoken = [];
+mockSettings.voiceKioskSpeechMode = 'mute';
+App.speakVoiceKioskProduct(matchedCoke);
+assert.strictEqual(spoken.length, 0, 'mute mode must not speak');
+
 console.log('speech-price.test.js passed');

@@ -223,6 +223,10 @@ const DB = {
             microphoneEnabled: true,
             cameraEnabled: true,
             cameraScanOrientation: 'horizontal',
+            voiceKioskSpeechMode: 'name_price',
+            voiceKioskPopupDurationSec: 8,
+            voiceKioskSleepAfterMin: 2,
+            voiceKioskAutoWakeMic: true,
             logo: null,           // New: Base64 Image
             qrCode: null          // New: Base64 Image
         };

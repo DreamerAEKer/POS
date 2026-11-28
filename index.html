@@ -20,9 +20,9 @@
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@48,400,1,0" />
 
-    <link rel="stylesheet" href="css/variables.css?v=0.99.65">
-    <link rel="stylesheet" href="css/styles.css?v=0.99.65">
-    <link rel="stylesheet" href="css/print.css?v=0.99.65">
+    <link rel="stylesheet" href="css/variables.css?v=0.99.66">
+    <link rel="stylesheet" href="css/styles.css?v=0.99.66">
+    <link rel="stylesheet" href="css/print.css?v=0.99.66">
 </head>
 
 <body>
@@ -56,6 +56,9 @@
                 </li>
                 <li class="nav-item" id="btn-check-price">
                     <span class="material-symbols-rounded">search</span> เช็คราคา (F3)
+                </li>
+                <li class="nav-item" id="btn-nav-voice-kiosk" onclick="App.openVoiceKiosk()">
+                    <span class="material-symbols-rounded">record_voice_over</span> ถามราคาด้วยเสียง
                 </li>
                 <!-- Approvals (Admin Only) -->
                 <li class="nav-item" data-view="approvals" id="nav-approvals" style="display:none; color:var(--warning-color);">
@@ -106,6 +109,9 @@
                     <span class="user-session-copy"><strong id="user-session-email">ยังไม่ได้เข้าสู่ระบบ</strong><small id="user-session-role">Firebase</small></span>
                     <span id="user-session-cloud" class="user-session-cloud material-symbols-rounded">cloud_sync</span>
                     <span class="material-symbols-rounded">chevron_right</span>
+                </button>
+                <button id="btn-open-voice-kiosk" class="mobile-voice-kiosk-btn" type="button" onclick="App.openVoiceKiosk()" title="เปิดหน้าผู้ช่วยฟังเสียงบอกราคา" aria-label="เปิดหน้าผู้ช่วยฟังเสียงบอกราคา">
+                    <span class="material-symbols-rounded">record_voice_over</span><small>ถามราคา</small>
                 </button>
                 <button id="btn-toggle-voice-price" class="mobile-voice-price-btn" type="button" onclick="App.toggleVoicePriceSpeech()" title="เปิด/ปิดเสียงพูดบอกราคา" aria-label="เปิด/ปิดเสียงพูดบอกราคา">
                     <span class="material-symbols-rounded" id="voice-price-icon">volume_up</span><small id="voice-price-label">เสียงราคา</small>
@@ -259,6 +265,9 @@
 
 
 
+    <!-- Voice Price Kiosk / Dedicated Assistant Overlay -->
+    <div id="voice-kiosk-overlay" class="voice-kiosk-overlay hidden" role="dialog" aria-modal="true" aria-label="ผู้ช่วยฟังเสียงบอกราคา"></div>
+
     <!-- Mobile Bottom Navigation (Dedicated Structure) -->
     <nav id="mobile-bottom-nav">
         <div class="nav-item active" data-view="pos">
@@ -300,9 +309,9 @@
 
     <!-- Scripts (Order matters for file:// compatibility without modules) -->
     <script src="js/localforage.min.js"></script>
-    <script src="js/utils.js?v=0.99.65"></script>
-    <script src="js/db.js?v=0.99.65"></script>
-    <script src="js/app.js?v=0.99.65"></script>
+    <script src="js/utils.js?v=0.99.66"></script>
+    <script src="js/db.js?v=0.99.66"></script>
+    <script src="js/app.js?v=0.99.66"></script>
 </body>
 
 </html>

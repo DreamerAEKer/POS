@@ -1033,7 +1033,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.65 (26/10/2026)', // Move delivery/advance order button to Delivery section header
+    VERSION: '0.99.66 (28/11/2026)', // Move delivery/advance order button to Delivery section header
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1663,6 +1663,9 @@ const App = {
                     </select>
                     <button class="secondary-btn" style="display:flex; align-items:center; gap:5px;" onclick="App.showManualEntryModal()">
                         <span class="material-symbols-rounded">edit_square</span> พิมพ์รายการเอง
+                    </button>
+                    <button class="secondary-btn" style="display:flex; align-items:center; gap:5px; background:#ede9fe; color:#5b21b6; border:1px solid #ddd6fe;" onclick="App.openVoiceKiosk()">
+                        <span class="material-symbols-rounded">record_voice_over</span> ถามราคาด้วยเสียง
                     </button>
                 </div>
             </div>
@@ -9155,6 +9158,699 @@ const App = {
                 tablesNavBtn.classList.add('alert-urgent');
             }
         }
+    },
+
+    // --- Dedicated Voice Price Assistant Kiosk (หน้าเฉพาะผู้ช่วยฟังเสียงบอกราคา & ประหยัดแบต OLED) ---
+    voiceKioskState: {
+        active: false,
+        listening: false,
+        sleeping: false,
+        settingsOpen: false,
+        currentProduct: null,
+        lastTranscript: '',
+        lastMatchedKey: '',
+        lastMatchedAt: 0,
+        lastActivityAt: 0,
+        recognition: null,
+        popupTimer: null,
+        popupCountdownInterval: null,
+        popupRemainingSec: 0,
+        sleepTimer: null,
+        wakeLock: null,
+        audioCtx: null,
+        micStream: null,
+        analyser: null,
+        vadInterval: null
+    },
+
+    openVoiceKiosk: async () => {
+        if (DB.getSettings().microphoneEnabled === false) {
+            await App.alert('ปิดการใช้ไมโครโฟนไว้ในเมนูบัญชี\nแตะแถบบัญชีแล้วเปิด “ค้นหาด้วยเสียง” ก่อนครับ');
+            return;
+        }
+        App.closeModals();
+        // Pause main POS voice search if active so microphones don't conflict
+        if (App.state.voiceListening) {
+            App.state.voiceListening = false;
+            try { App.voiceRecognition?.abort(); } catch (_) {}
+            App.updateVoiceSearchButton();
+        }
+        // Unlock SpeechSynthesis on user tap gesture
+        if ('speechSynthesis' in window) {
+            try {
+                if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+                const unlockUtt = new SpeechSynthesisUtterance('');
+                unlockUtt.volume = 0;
+                window.speechSynthesis.speak(unlockUtt);
+            } catch (_) {}
+        }
+
+        const vk = App.voiceKioskState;
+        vk.active = true;
+        vk.sleeping = false;
+        vk.settingsOpen = false;
+        vk.currentProduct = null;
+        vk.lastTranscript = '';
+        vk.lastMatchedKey = '';
+        vk.lastMatchedAt = 0;
+        vk.lastActivityAt = Date.now();
+
+        const overlay = document.getElementById('voice-kiosk-overlay');
+        if (!overlay) return;
+        overlay.classList.remove('hidden');
+
+        App.renderVoiceKiosk();
+        await App.startVoiceKioskListening();
+    },
+
+    closeVoiceKiosk: async () => {
+        const vk = App.voiceKioskState;
+        vk.active = false;
+        vk.listening = false;
+        vk.sleeping = false;
+        clearTimeout(vk.popupTimer);
+        clearInterval(vk.popupCountdownInterval);
+        clearTimeout(vk.sleepTimer);
+        App.stopVoiceKioskAutoWakeMic();
+        if (vk.recognition) {
+            try { vk.recognition.onend = null; vk.recognition.abort(); } catch (_) {}
+            vk.recognition = null;
+        }
+        if (vk.wakeLock && !vk.wakeLock.released) {
+            try { await vk.wakeLock.release(); } catch (_) {}
+        }
+        vk.wakeLock = null;
+        const overlay = document.getElementById('voice-kiosk-overlay');
+        if (overlay) {
+            overlay.classList.add('hidden');
+            overlay.innerHTML = '';
+        }
+    },
+
+    requestVoiceKioskWakeLock: async () => {
+        const vk = App.voiceKioskState;
+        if (!vk.active || vk.sleeping || document.visibilityState !== 'visible') return;
+        if (!('wakeLock' in navigator)) return;
+        try {
+            if (vk.wakeLock && !vk.wakeLock.released) return;
+            vk.wakeLock = await navigator.wakeLock.request('screen');
+            vk.wakeLock.addEventListener('release', () => { vk.wakeLock = null; });
+        } catch (_) {}
+    },
+
+    releaseVoiceKioskWakeLock: async () => {
+        const vk = App.voiceKioskState;
+        if (vk.wakeLock && !vk.wakeLock.released) {
+            try { await vk.wakeLock.release(); } catch (_) {}
+        }
+        vk.wakeLock = null;
+    },
+
+    resetVoiceKioskSleepTimer: () => {
+        const vk = App.voiceKioskState;
+        clearTimeout(vk.sleepTimer);
+        if (!vk.active || vk.sleeping) return;
+        vk.lastActivityAt = Date.now();
+        const sleepMin = Number(DB.getSettings().voiceKioskSleepAfterMin);
+        const mins = Number.isFinite(sleepMin) ? sleepMin : 2;
+        if (mins <= 0) return; // 0 = ไม่พักอัตโนมัติ (ฟังตลอด)
+        vk.sleepTimer = setTimeout(() => {
+            App.enterVoiceKioskSleep();
+        }, mins * 60 * 1000);
+    },
+
+    enterVoiceKioskSleep: async () => {
+        const vk = App.voiceKioskState;
+        if (!vk.active || vk.sleeping) return;
+        vk.sleeping = true;
+        vk.listening = false;
+        clearTimeout(vk.sleepTimer);
+        if (vk.recognition) {
+            try { vk.recognition.onend = null; vk.recognition.abort(); } catch (_) {}
+            vk.recognition = null;
+        }
+        // Release screen wake lock so the device saves battery / dims screen
+        await App.releaseVoiceKioskWakeLock();
+        App.renderVoiceKiosk();
+
+        // If Auto-Wake by voice energy is enabled, start lightweight low-power detector
+        if (DB.getSettings().voiceKioskAutoWakeMic !== false) {
+            App.startVoiceKioskAutoWakeMic();
+        }
+    },
+
+    wakeVoiceKiosk: async () => {
+        const vk = App.voiceKioskState;
+        if (!vk.active) return;
+        App.stopVoiceKioskAutoWakeMic();
+        vk.sleeping = false;
+        vk.lastActivityAt = Date.now();
+        App.renderVoiceKiosk();
+        await App.startVoiceKioskListening();
+    },
+
+    startVoiceKioskAutoWakeMic: async () => {
+        const vk = App.voiceKioskState;
+        App.stopVoiceKioskAutoWakeMic();
+        if (!vk.active || !vk.sleeping) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                video: false
+            });
+            if (!vk.active || !vk.sleeping) {
+                stream.getTracks().forEach(t => t.stop());
+                return;
+            }
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) {
+                stream.getTracks().forEach(t => t.stop());
+                return;
+            }
+            const ctx = new AudioCtx();
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            source.connect(analyser);
+
+            vk.micStream = stream;
+            vk.audioCtx = ctx;
+            vk.analyser = analyser;
+            const data = new Uint8Array(analyser.frequencyBinCount);
+
+            // Poll only 3 times per second (very low CPU/battery) for a clear voice spike
+            vk.vadInterval = setInterval(() => {
+                if (!vk.active || !vk.sleeping || !vk.analyser) return;
+                vk.analyser.getByteTimeDomainData(data);
+                let maxDeviation = 0;
+                for (let i = 0; i < data.length; i++) {
+                    const dev = Math.abs(data[i] - 128);
+                    if (dev > maxDeviation) maxDeviation = dev;
+                }
+                // Threshold ~36 out of 128 (~28% amplitude) wakes the speech recognizer automatically
+                if (maxDeviation >= 36) {
+                    App.wakeVoiceKiosk();
+                }
+            }, 340);
+        } catch (_) {}
+    },
+
+    stopVoiceKioskAutoWakeMic: () => {
+        const vk = App.voiceKioskState;
+        if (vk.vadInterval) {
+            clearInterval(vk.vadInterval);
+            vk.vadInterval = null;
+        }
+        if (vk.micStream) {
+            try { vk.micStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+            vk.micStream = null;
+        }
+        if (vk.audioCtx) {
+            try { vk.audioCtx.close(); } catch (_) {}
+            vk.audioCtx = null;
+        }
+        vk.analyser = null;
+    },
+
+    startVoiceKioskListening: async () => {
+        const vk = App.voiceKioskState;
+        if (!vk.active || vk.sleeping) return;
+
+        App.stopVoiceKioskAutoWakeMic();
+        await App.requestVoiceKioskWakeLock();
+        App.resetVoiceKioskSleepTimer();
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            vk.listening = false;
+            App.renderVoiceKiosk();
+            return;
+        }
+
+        if (vk.recognition) {
+            try { vk.recognition.onend = null; vk.recognition.abort(); } catch (_) {}
+            vk.recognition = null;
+        }
+
+        const recognition = new SpeechRecognition();
+        vk.recognition = recognition;
+        vk.listening = true;
+        recognition.lang = 'th-TH';
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.continuous = true;
+
+        recognition.onstart = () => {
+            vk.listening = true;
+            App.updateVoiceKioskStatusUI();
+        };
+
+        recognition.onend = () => {
+            if (vk.recognition === recognition) vk.recognition = null;
+            if (vk.active && !vk.sleeping && document.visibilityState === 'visible') {
+                setTimeout(() => {
+                    if (vk.active && !vk.sleeping) App.startVoiceKioskListening();
+                }, 120);
+            } else {
+                vk.listening = false;
+                App.updateVoiceKioskStatusUI();
+            }
+        };
+
+        recognition.onerror = (event) => {
+            if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+                vk.listening = false;
+                App.updateVoiceKioskStatusUI();
+            }
+        };
+
+        recognition.onresult = (event) => {
+            const latestResult = event.results?.[event.results.length - 1];
+            const spoken = String(latestResult?.[0]?.transcript || '').trim();
+            if (!spoken) return;
+            App.handleVoiceKioskTranscript(spoken, Boolean(latestResult?.isFinal));
+        };
+
+        try {
+            recognition.start();
+            App.updateVoiceKioskStatusUI();
+        } catch (_) {}
+    },
+
+    matchProductFromVoiceTranscript: (rawSpeech) => {
+        const raw = String(rawSpeech || '').trim().toLowerCase();
+        if (!raw) return null;
+
+        // Strip common polite particles & question words so product name stands out
+        const cleaned = raw
+            .replace(/ราคาเท่าไหร่|เท่าไหร่|กี่บาท|บาท|ครับ|ค่ะ|คะ|จ๊ะ|พี่|ป้า|ลุง|น้า|อา|เอา|ขอ|ซื้อ|หน่อย|ซิ|ดู|เช็กราคา|เช็คราคา/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const query = cleaned || raw;
+        if (!query) return null;
+
+        const products = App.state.products?.length ? App.state.products : DB.getProducts();
+        if (!products || !products.length) return null;
+
+        const tokens = query.split(' ').filter(t => t.length >= 2);
+        let bestProduct = null;
+        let bestScore = 0;
+
+        for (let i = 0; i < products.length; i++) {
+            const p = products[i];
+            const pName = String(p.name || '').trim().toLowerCase();
+            if (!pName) continue;
+            const pBarcode = String(p.barcode || '').trim().toLowerCase();
+
+            let score = 0;
+            if (pName === query || (pBarcode && pBarcode === query)) {
+                score = 1000 + pName.length;
+            } else if (query.includes(pName) && pName.length >= 2) {
+                // User spoke a sentence containing the full product name
+                score = 700 + pName.length * 10;
+            } else if (pName.startsWith(query) && query.length >= 2) {
+                score = 550 + query.length * 10;
+            } else if (pName.includes(query) && query.length >= 2) {
+                score = 400 + query.length * 10;
+            } else if (tokens.length > 0) {
+                let matchedTokens = 0;
+                let tokenChars = 0;
+                for (const tk of tokens) {
+                    if (pName.includes(tk)) {
+                        matchedTokens++;
+                        tokenChars += tk.length;
+                    }
+                }
+                if (matchedTokens > 0) {
+                    score = matchedTokens * 120 + tokenChars * 8;
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestProduct = p;
+            }
+        }
+
+        return bestScore >= 120 ? bestProduct : null;
+    },
+
+    handleVoiceKioskTranscript: (spokenText, isFinal = false) => {
+        const vk = App.voiceKioskState;
+        if (!vk.active) return;
+
+        vk.lastTranscript = spokenText;
+        App.resetVoiceKioskSleepTimer();
+
+        const transcriptEl = document.getElementById('vk-transcript-text');
+        if (transcriptEl) {
+            transcriptEl.textContent = `🎙️ ได้ยิน: “${spokenText}”`;
+        }
+
+        const matched = App.matchProductFromVoiceTranscript(spokenText);
+        if (!matched) return;
+
+        const now = Date.now();
+        const matchKey = `${matched.id}:${spokenText}`;
+        // Avoid repeating the exact same interim match within 1.8s, but immediately replace when a new product is spoken
+        if (vk.currentProduct && vk.currentProduct.id === matched.id && (now - vk.lastMatchedAt < 1800) && !isFinal) {
+            return;
+        }
+        if (vk.lastMatchedKey === matchKey && (now - vk.lastMatchedAt < 2200)) {
+            return;
+        }
+
+        vk.lastMatchedKey = matchKey;
+        vk.lastMatchedAt = now;
+        App.showVoiceKioskProductPopup(matched);
+    },
+
+    speakVoiceKioskProduct: (product) => {
+        if (!product) return;
+        const mode = DB.getSettings().voiceKioskSpeechMode || 'name_price';
+        if (mode === 'mute') return;
+        if (!('speechSynthesis' in window)) return;
+
+        try {
+            const synth = window.speechSynthesis;
+            if (synth.paused) synth.resume();
+            synth.cancel();
+
+            const num = Number(product.price) || 0;
+            const priceStr = `${num % 1 === 0 ? num : Utils.formatCurrency(num)} บาท`;
+            const unitStr = product.unitLabel ? ` ต่อ${product.unitLabel}` : '';
+            const text = mode === 'price_only'
+                ? priceStr
+                : `${product.name} ราคา ${priceStr}${unitStr}`;
+
+            clearTimeout(App._vkSpeechTimer);
+            App._vkSpeechTimer = setTimeout(() => {
+                try {
+                    if (synth.paused) synth.resume();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'th-TH';
+                    utterance.rate = 1.03;
+                    utterance.pitch = 1.0;
+                    utterance.volume = 1.0;
+
+                    const voices = synth.getVoices ? synth.getVoices() : [];
+                    const thaiVoice = voices.find(v => v.lang && (v.lang.toLowerCase().startsWith('th') || v.lang.toLowerCase().includes('th')));
+                    if (thaiVoice) utterance.voice = thaiVoice;
+
+                    App._currentPriceUtterance = utterance;
+                    utterance.onend = () => { if (App._currentPriceUtterance === utterance) App._currentPriceUtterance = null; };
+                    utterance.onerror = () => { if (App._currentPriceUtterance === utterance) App._currentPriceUtterance = null; };
+                    synth.speak(utterance);
+                } catch (_) {}
+            }, 45);
+        } catch (_) {}
+    },
+
+    showVoiceKioskProductPopup: (product) => {
+        const vk = App.voiceKioskState;
+        if (!vk.active || !product) return;
+
+        vk.currentProduct = product;
+        clearTimeout(vk.popupTimer);
+        clearInterval(vk.popupCountdownInterval);
+
+        const durationSetting = Number(DB.getSettings().voiceKioskPopupDurationSec);
+        const durationSec = Number.isFinite(durationSetting) ? durationSetting : 8;
+        vk.popupRemainingSec = durationSec;
+
+        App.renderVoiceKioskStage();
+        App.speakVoiceKioskProduct(product);
+
+        if (durationSec > 0) {
+            const startedAt = Date.now();
+            const totalMs = durationSec * 1000;
+            vk.popupCountdownInterval = setInterval(() => {
+                const elapsed = Date.now() - startedAt;
+                const remainingMs = Math.max(0, totalMs - elapsed);
+                vk.popupRemainingSec = Math.ceil(remainingMs / 1000);
+                const fillEl = document.getElementById('vk-popup-timer-fill');
+                if (fillEl) {
+                    fillEl.style.width = `${(remainingMs / totalMs) * 100}%`;
+                }
+                const secEl = document.getElementById('vk-popup-sec-label');
+                if (secEl) {
+                    secEl.textContent = `ค้างอีก ${vk.popupRemainingSec} วิ`;
+                }
+            }, 100);
+
+            vk.popupTimer = setTimeout(() => {
+                clearInterval(vk.popupCountdownInterval);
+                vk.currentProduct = null;
+                App.renderVoiceKioskStage();
+            }, totalMs);
+        }
+    },
+
+    dismissVoiceKioskPopup: () => {
+        const vk = App.voiceKioskState;
+        clearTimeout(vk.popupTimer);
+        clearInterval(vk.popupCountdownInterval);
+        vk.currentProduct = null;
+        App.renderVoiceKioskStage();
+    },
+
+    toggleVoiceKioskSettings: () => {
+        const vk = App.voiceKioskState;
+        vk.settingsOpen = !vk.settingsOpen;
+        App.renderVoiceKiosk();
+    },
+
+    updateVoiceKioskSetting: async (key, value) => {
+        await DB.saveSettings({ [key]: value });
+        const vk = App.voiceKioskState;
+        if (key === 'voiceKioskSleepAfterMin') {
+            App.resetVoiceKioskSleepTimer();
+        } else if (key === 'voiceKioskPopupDurationSec' && vk.currentProduct) {
+            App.showVoiceKioskProductPopup(vk.currentProduct);
+        } else if (key === 'voiceKioskSpeechMode' && vk.currentProduct) {
+            App.speakVoiceKioskProduct(vk.currentProduct);
+        }
+        App.renderVoiceKiosk();
+    },
+
+    updateVoiceKioskStatusUI: () => {
+        const vk = App.voiceKioskState;
+        const pill = document.getElementById('vk-status-pill');
+        if (!pill) return;
+        if (vk.sleeping) {
+            pill.className = 'vk-status-pill sleeping';
+            pill.innerHTML = `<span class="vk-status-dot"></span> พักประหยัดแบต (แตะหรือพูดเพื่อปลุก)`;
+        } else if (vk.listening) {
+            pill.className = 'vk-status-pill listening';
+            pill.innerHTML = `<span class="vk-status-dot"></span> กำลังฟังชื่อสินค้า...`;
+        } else {
+            pill.className = 'vk-status-pill';
+            pill.innerHTML = `<span class="vk-status-dot"></span> หยุดฟังชั่วคราว`;
+        }
+    },
+
+    renderVoiceKioskStage: () => {
+        const stage = document.getElementById('vk-stage');
+        if (!stage) return;
+        const vk = App.voiceKioskState;
+        const settings = DB.getSettings();
+        const durationSec = Number.isFinite(Number(settings.voiceKioskPopupDurationSec)) ? Number(settings.voiceKioskPopupDurationSec) : 8;
+
+        if (vk.currentProduct) {
+            const p = vk.currentProduct;
+            const unitLabel = p.unitLabel || 'ชิ้น';
+            const stock = Number(p.stock) || 0;
+            const comp = App.calcPriceComparison(p);
+
+            stage.innerHTML = `
+                <div class="vk-product-popup" onclick="App.speakVoiceKioskProduct(App.voiceKioskState.currentProduct)">
+                    ${durationSec > 0 ? `
+                        <div class="vk-popup-timer-bar">
+                            <div id="vk-popup-timer-fill" class="vk-popup-timer-fill" style="width:100%;"></div>
+                        </div>
+                    ` : ''}
+
+                    <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-size:13px; color:#94a3b8;">
+                        <span id="vk-popup-sec-label" style="background:rgba(255,255,255,0.08); padding:4px 10px; border-radius:999px; font-weight:700;">
+                            ${durationSec > 0 ? `ค้างอีก ${vk.popupRemainingSec || durationSec} วิ` : '📌 แสดงค้างตลอด (จนกว่าจะพูดชื่อใหม่)'}
+                        </span>
+                        <button type="button" onclick="event.stopPropagation(); App.dismissVoiceKioskPopup();" style="background:rgba(255,255,255,0.1); color:#cbd5e1; border:none; border-radius:999px; padding:4px 12px; font-size:13px; font-weight:700; min-height:32px;">
+                            พักหน้าจอ ✕
+                        </button>
+                    </div>
+
+                    <div class="vk-product-image-wrap">
+                        ${p.image ? `<img src="${p.image}" alt="${Utils.escapeHTML(p.name)}">` : '<span class="material-symbols-rounded">inventory_2</span>'}
+                    </div>
+
+                    <div style="width:100%;">
+                        <div class="vk-product-name">${Utils.escapeHTML(p.name)}</div>
+                        <div class="vk-product-price">฿${Utils.formatCurrency(p.price)}</div>
+                        <div class="vk-product-unit">ราคาต่อ 1 ${Utils.escapeHTML(unitLabel)} (แตะการ์ดเพื่อฟังซ้ำ 🔊)</div>
+                    </div>
+
+                    <div class="vk-product-badges">
+                        ${p.location ? `<span class="vk-badge location">📍 จุดวาง: ${Utils.escapeHTML(p.location)}</span>` : ''}
+                        ${comp && comp.hasWholesale ? `<span class="vk-badge wholesale">📦 ยกแพ็ค (${comp.wholesaleQty} ${Utils.escapeHTML(comp.unitLabel)}) ฿${Utils.formatCurrency(comp.wholesalePrice)}</span>` : ''}
+                        <span class="vk-badge">คงเหลือ ${stock} ${Utils.escapeHTML(unitLabel)}</span>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        if (vk.sleeping) {
+            const autoWake = settings.voiceKioskAutoWakeMic !== false;
+            stage.innerHTML = `
+                <div class="vk-standby-card" onclick="App.wakeVoiceKiosk()">
+                    <div class="vk-mic-orb sleeping">
+                        <span class="material-symbols-rounded" style="font-size:54px;">battery_saver</span>
+                    </div>
+                    <h2 style="font-size:24px; font-weight:900; color:#fcd34d; margin-bottom:8px;">โหมดพักประหยัดแบตเตอรี่ (OLED)</h2>
+                    <p style="font-size:15px; color:#94a3b8; line-height:1.5; margin-bottom:16px;">
+                        ระบบตัดการทำงานตัวแปลงเสียงชั่วคราวเพื่อถนอมแบตเตอรี่สูงสุด<br>
+                        ${autoWake ? '🗣️ <strong style="color:#4ade80;">พูดเสียงดังใกล้ไมค์เพื่อปลุกอัตโนมัติ</strong> หรือแตะหน้าจอที่ใดก็ได้' : '👆 <strong style="color:#fff;">แตะหน้าจอที่ใดก็ได้</strong> เพื่อกลับมาฟังเสียงทันที'}
+                    </p>
+                    <button type="button" class="primary-btn" style="background:#16a34a; border-radius:999px; padding:12px 28px; font-size:18px;">
+                        🎙️ ปลุกให้เริ่มฟังทันที
+                    </button>
+                </div>
+            `;
+            return;
+        }
+
+        const sleepMin = Number.isFinite(Number(settings.voiceKioskSleepAfterMin)) ? Number(settings.voiceKioskSleepAfterMin) : 2;
+        stage.innerHTML = `
+            <div class="vk-standby-card" onclick="App.startVoiceKioskListening()">
+                <div class="vk-mic-orb ${vk.listening ? 'listening' : ''}">
+                    <span class="material-symbols-rounded" style="font-size:56px;">${vk.listening ? 'mic' : 'mic_off'}</span>
+                </div>
+                <h2 style="font-size:24px; font-weight:900; color:#f8fafc; margin-bottom:6px;">
+                    ${vk.listening ? 'พูดชื่อสินค้าเพื่อดูราคาได้เลย' : 'ไมค์หยุดพักอยู่ — แตะเพื่อเริ่มฟัง'}
+                </h2>
+                <p style="font-size:15px; color:#94a3b8; line-height:1.45;">
+                    เมื่อพูดชื่อสินค้าที่ตรงกับฐานข้อมูล ระบบจะเด้งป๊อปอัพ <strong>รูป + ราคาเต็มจอ</strong> ทันที<br>
+                    และเมื่อพูดชื่อสินค้าใหม่ ระบบจะแสดงสินค้านั้นทับขึ้นมาอัตโนมัติ
+                </p>
+                <div style="margin-top:14px; font-size:12.5px; color:#64748b; background:rgba(255,255,255,0.04); padding:6px 14px; border-radius:999px;">
+                    🔋 พื้นหลังดำสนิทถนอมแบต • ${sleepMin > 0 ? `พักไมค์อัตโนมัติเมื่อเงียบครบ ${sleepMin} นาที` : 'เปิดฟังต่อเนื่องตลอด'}
+                </div>
+            </div>
+        `;
+    },
+
+    renderVoiceKiosk: () => {
+        const overlay = document.getElementById('voice-kiosk-overlay');
+        if (!overlay) return;
+        const vk = App.voiceKioskState;
+        const settings = DB.getSettings();
+        const speechMode = settings.voiceKioskSpeechMode || 'name_price';
+        const popupDur = Number.isFinite(Number(settings.voiceKioskPopupDurationSec)) ? Number(settings.voiceKioskPopupDurationSec) : 8;
+        const sleepMin = Number.isFinite(Number(settings.voiceKioskSleepAfterMin)) ? Number(settings.voiceKioskSleepAfterMin) : 2;
+        const autoWake = settings.voiceKioskAutoWakeMic !== false;
+
+        overlay.innerHTML = `
+            <header class="vk-header">
+                <div class="vk-title-group">
+                    <div id="vk-status-pill" class="vk-status-pill ${vk.sleeping ? 'sleeping' : (vk.listening ? 'listening' : '')}">
+                        <span class="vk-status-dot"></span>
+                        ${vk.sleeping ? 'พักประหยัดแบต' : (vk.listening ? 'กำลังฟังชื่อสินค้า...' : 'พร้อมฟัง')}
+                    </div>
+                </div>
+                <div class="vk-header-actions">
+                    ${!vk.sleeping ? `
+                        <button type="button" class="vk-btn-icon" onclick="App.enterVoiceKioskSleep()" title="กดเพื่อพักหน้าจอประหยัดแบตทันที">
+                            <span class="material-symbols-rounded" style="font-size:19px;">bedtime</span> พักแบต
+                        </button>
+                    ` : `
+                        <button type="button" class="vk-btn-icon active" onclick="App.wakeVoiceKiosk()">
+                            <span class="material-symbols-rounded" style="font-size:19px;">mic</span> ปลุกไมค์
+                        </button>
+                    `}
+                    <button type="button" class="vk-btn-icon ${vk.settingsOpen ? 'active' : ''}" onclick="App.toggleVoiceKioskSettings()">
+                        <span class="material-symbols-rounded" style="font-size:19px;">tune</span> ตั้งค่า
+                    </button>
+                    <button type="button" class="vk-btn-icon vk-btn-close" onclick="App.closeVoiceKiosk()">
+                        <span class="material-symbols-rounded" style="font-size:19px;">close</span> ออก
+                    </button>
+                </div>
+            </header>
+
+            ${vk.settingsOpen ? `
+                <section class="vk-settings-drawer">
+                    <div class="vk-setting-row">
+                        <label>🔊 รูปแบบเสียงพูดตอบกลับ</label>
+                        <div class="vk-chip-group">
+                            <button type="button" class="vk-chip ${speechMode === 'name_price' ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskSpeechMode', 'name_price')">พูดชื่อสินค้า + ราคา</button>
+                            <button type="button" class="vk-chip ${speechMode === 'price_only' ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskSpeechMode', 'price_only')">พูดเฉพาะราคา</button>
+                            <button type="button" class="vk-chip ${speechMode === 'mute' ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskSpeechMode', 'mute')">ไม่พูด (แสดงเฉพาะภาพ+ราคา)</button>
+                        </div>
+                    </div>
+
+                    <div class="vk-setting-row">
+                        <label>⏱️ ระยะเวลาแสดงป๊อปอัพสินค้า (เมื่อมีเสียงใหม่จะแสดงทับทันที)</label>
+                        <div class="vk-chip-group">
+                            ${[
+                                [3, '3 วินาที'],
+                                [5, '5 วินาที'],
+                                [8, '8 วินาที'],
+                                [15, '15 วินาที'],
+                                [30, '30 วินาที'],
+                                [0, '📌 แสดงค้างไว้ตลอด']
+                            ].map(([sec, label]) => `
+                                <button type="button" class="vk-chip ${popupDur === sec ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskPopupDurationSec', ${sec})">${label}</button>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div class="vk-setting-row">
+                        <label>🔋 พักไมค์ประหยัดแบตอัตโนมัติเมื่อไม่มีเสียงเรียก</label>
+                        <div class="vk-chip-group">
+                            ${[
+                                [1, 'พักเมื่อเงียบ 1 นาที'],
+                                [2, 'พักเมื่อเงียบ 2 นาที'],
+                                [5, 'พักเมื่อเงียบ 5 นาที'],
+                                [10, 'พักเมื่อเงียบ 10 นาที'],
+                                [0, 'ไม่พัก (ฟังตลอดเวลา)']
+                            ].map(([min, label]) => `
+                                <button type="button" class="vk-chip ${sleepMin === min ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskSleepAfterMin', ${min})">${label}</button>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div class="vk-setting-row">
+                        <label>🗣️ ระบบปลุกไมค์อัตโนมัติจากโหมดประหยัดแบต</label>
+                        <div class="vk-chip-group">
+                            <button type="button" class="vk-chip ${autoWake ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskAutoWakeMic', true)">เปิด (ได้ยินเสียงพูดแล้วปลุกเอง)</button>
+                            <button type="button" class="vk-chip ${!autoWake ? 'active' : ''}" onclick="App.updateVoiceKioskSetting('voiceKioskAutoWakeMic', false)">ปิด (แตะหน้าจอเพื่อปลุกเท่านั้น - ประหยัดแบตสูงสุด)</button>
+                        </div>
+                    </div>
+                </section>
+            ` : ''}
+
+            <main id="vk-stage" class="vk-stage"></main>
+
+            <footer class="vk-footer">
+                <div class="vk-transcript-bar">
+                    <span id="vk-transcript-text" class="vk-transcript-text">
+                        ${vk.lastTranscript ? `🎙️ ได้ยินล่าสุด: “${Utils.escapeHTML(vk.lastTranscript)}”` : '🎙️ รอฟังเสียงชื่อสินค้า...'}
+                    </span>
+                    ${vk.currentProduct ? `
+                        <button type="button" class="vk-btn-icon" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="App.speakVoiceKioskProduct(App.voiceKioskState.currentProduct)">
+                            🔊 พูดซ้ำ
+                        </button>
+                    ` : ''}
+                </div>
+                <form class="vk-manual-input-row" onsubmit="event.preventDefault(); const inp=document.getElementById('vk-manual-query'); if(inp && inp.value.trim()){ App.handleVoiceKioskTranscript(inp.value.trim(), true); inp.value=''; }">
+                    <input id="vk-manual-query" type="search" placeholder="หรือพิมพ์/สแกนชื่อสินค้าตรงนี้เพื่อทดสอบแสดงป๊อปอัพ...">
+                    <button type="submit" class="primary-btn" style="padding:0 16px; border-radius:12px; font-size:14px; min-height:42px;">แสดงราคา</button>
+                </form>
+            </footer>
+        `;
+
+        App.renderVoiceKioskStage();
     }
 };
 
