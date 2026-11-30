@@ -1,0 +1,1221 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>สร้างรหัสลงทะเบียนไปรษณีย์ (วางลง Excel 2-3 ช่องได้เลย)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #d32f2f;
+            --primary-dark: #b71c1c;
+            --primary-light: #ffebee;
+            --secondary: #1976d2;
+            --secondary-light: #e3f2fd;
+            --success: #2e7d32;
+            --bg: #f4f6f9;
+            --card: #ffffff;
+            --border: #dcdcdc;
+            --text: #212529;
+            --muted: #6c757d;
+        }
+        * {
+            box-sizing: border-box;
+            font-family: 'Sarabun', sans-serif;
+        }
+        body {
+            margin: 0;
+            padding: 16px;
+            background-color: var(--bg);
+            color: var(--text);
+        }
+        .container {
+            max-width: 1180px;
+            margin: 0 auto;
+        }
+        .header {
+            background: linear-gradient(135deg, #d32f2f 0%, #b71c1c 100%);
+            color: white;
+            padding: 18px 24px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            box-shadow: 0 4px 12px rgba(211, 47, 47, 0.2);
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 22px;
+            font-weight: 700;
+        }
+        .header p {
+            margin: 4px 0 0;
+            font-size: 14px;
+            opacity: 0.9;
+        }
+        .badge-format {
+            background: rgba(255,255,255,0.2);
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            border: 1px solid rgba(255,255,255,0.35);
+        }
+        .grid-layout {
+            display: grid;
+            grid-template-columns: 380px 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+        @media (max-width: 900px) {
+            .grid-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+        .card {
+            background: var(--card);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            border: 1px solid #e9ecef;
+            margin-bottom: 16px;
+        }
+        .card-title {
+            font-size: 17px;
+            font-weight: 700;
+            margin: 0 0 14px 0;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #f1f3f5;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .form-group {
+            margin-bottom: 14px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: #343a40;
+        }
+        .form-group small {
+            display: block;
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+        .input-row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        input[type="text"], input[type="number"], select, textarea {
+            width: 100%;
+            padding: 10px 12px;
+            font-size: 16px;
+            border: 1.5px solid var(--border);
+            border-radius: 8px;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(211, 47, 47, 0.12);
+        }
+        .mono-input {
+            font-family: 'Courier New', monospace;
+            font-weight: 700;
+            font-size: 18px !important;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 10px 16px;
+            font-size: 15px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.15s;
+            text-decoration: none;
+        }
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+        .btn-primary:hover {
+            background: var(--primary-dark);
+        }
+        .btn-secondary {
+            background: var(--secondary);
+            color: white;
+        }
+        .btn-secondary:hover {
+            background: #1565c0;
+        }
+        .btn-success {
+            background: var(--success);
+            color: white;
+        }
+        .btn-success:hover {
+            background: #1b5e20;
+        }
+        .btn-outline {
+            background: white;
+            color: #495057;
+            border: 1.5px solid #ced4da;
+        }
+        .btn-outline:hover {
+            background: #f8f9fa;
+            border-color: #adb5bd;
+        }
+        .btn-block {
+            width: 100%;
+        }
+        .tabs {
+            display: flex;
+            background: #f1f3f5;
+            padding: 4px;
+            border-radius: 10px;
+            margin-bottom: 16px;
+            gap: 4px;
+        }
+        .tab-btn {
+            flex: 1;
+            padding: 8px 10px;
+            font-size: 13.5px;
+            font-weight: 600;
+            border: none;
+            background: transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            color: #495057;
+            transition: all 0.15s;
+        }
+        .tab-btn.active {
+            background: white;
+            color: var(--primary);
+            box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+        }
+        .preview-box {
+            background: #fff8f8;
+            border: 1.5px dashed #ef9a9a;
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 14px;
+            text-align: center;
+        }
+        .preview-box .label {
+            font-size: 12px;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+        .preview-cells {
+            display: inline-flex;
+            border: 2px solid #2e7d32;
+            border-radius: 6px;
+            overflow: hidden;
+            background: white;
+            font-family: 'Courier New', monospace;
+            font-weight: 700;
+            font-size: 16px;
+        }
+        .preview-cell {
+            padding: 6px 14px;
+            border-right: 1px solid #c8e6c9;
+        }
+        .preview-cell:last-child {
+            border-right: none;
+        }
+        .preview-cell.col1 {
+            color: #b71c1c;
+            background: #fffafa;
+        }
+        .preview-cell.col2 {
+            color: #1565c0;
+            background: #f5faff;
+        }
+        .preview-cell.col3 {
+            color: #2e7d32;
+            background: #f4fbf4;
+        }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+        .table-wrapper {
+            max-height: 620px;
+            overflow-y: auto;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+        thead th {
+            position: sticky;
+            top: 0;
+            background: #f8f9fa;
+            color: #343a40;
+            font-weight: 700;
+            padding: 10px 12px;
+            border-bottom: 2px solid #dee2e6;
+            text-align: left;
+            z-index: 2;
+        }
+        tbody tr {
+            border-bottom: 1px solid #edf0f2;
+        }
+        tbody tr:hover {
+            background: #f8fbff;
+        }
+        tbody tr.skipped-row {
+            background: #f8f9fa;
+            color: #adb5bd;
+        }
+        td {
+            padding: 7px 10px;
+            vertical-align: middle;
+        }
+        .cell-code {
+            font-family: 'Courier New', monospace;
+            font-weight: 700;
+            font-size: 15px;
+            color: #b71c1c;
+            background: #fff5f5;
+            padding: 4px 8px;
+            border-radius: 4px;
+            border: 1px solid #ffcdd2;
+            display: inline-block;
+        }
+        .cell-check {
+            font-family: 'Courier New', monospace;
+            font-weight: 700;
+            font-size: 15px;
+            color: #1565c0;
+            background: #e3f2fd;
+            padding: 4px 8px;
+            border-radius: 4px;
+            border: 1px solid #bbdefb;
+            display: inline-block;
+            min-width: 32px;
+            text-align: center;
+        }
+        .quick-input {
+            width: 110px !important;
+            padding: 5px 8px !important;
+            font-size: 15px !important;
+            font-family: 'Courier New', monospace;
+            font-weight: 700;
+            text-align: center;
+        }
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            background: #2e7d32;
+            color: white;
+            padding: 14px 22px;
+            border-radius: 10px;
+            font-weight: 600;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.25s;
+            z-index: 9999;
+        }
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        .format-options {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            background: #f8f9fa;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+            margin-bottom: 14px;
+        }
+        .radio-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13.5px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        .radio-label input {
+            accent-color: var(--primary);
+            width: 16px;
+            height: 16px;
+        }
+        .summary-bar {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            background: #f8f9fa;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 13.5px;
+            margin-bottom: 12px;
+            border: 1px solid #e9ecef;
+        }
+        .summary-bar span strong {
+            color: var(--primary);
+        }
+        .chk- digit-hint {
+            font-size: 12px;
+            color: #2e7d32;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div>
+            <h1>ระบบสร้างรหัสลงทะเบียนไปรษณีย์ไทย (สำหรับวางลง Excel)</h1>
+            <p>กรอกหมวดหน้า (เช่น RJ 3390) + เลข 5 ตัวหลัง (หรือ 4 ตัวแล้วคำนวณเลขเช็คดิจิตให้อัตโนมัติ)</p>
+        </div>
+        <div class="badge-format" id="header-badge">RJ 3390 1696 ➔ 8 ➔ TH</div>
+    </div>
+
+    <div class="grid-layout">
+        <!-- LEFT PANEL: SETTINGS & GENERATOR -->
+        <div>
+            <div class="card">
+                <div class="card-title">
+                    <span>1. ตั้งค่าหมวดหน้า & รูปแบบช่อง Excel</span>
+                </div>
+
+                <div class="form-group">
+                    <label>หมวดอักษรหน้า + เลขชุดแรก (Prefix)</label>
+                    <input type="text" id="prefix-input" class="mono-input" value="RJ 3390" placeholder="เช่น RJ 3390">
+                    <small>ระบบจะจัดช่องว่างเป็น <code>XX XXXX</code> ให้อัตโนมัติ เช่น <code>RJ 3390</code></small>
+                </div>
+
+                <div class="form-group">
+                    <label>รูปแบบคอลัมน์เวลาคัดลอกไปวางใน Excel</label>
+                    <div class="format-options">
+                        <label class="radio-label">
+                            <input type="radio" name="col-format" value="2col_th_merged" checked onchange="renderAll()">
+                            <span><strong>2 ช่อง:</strong> <code>XX XXXX XXXX</code> | <code>XTH</code> (หรือ <code>X TH</code>)</span>
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" name="col-format" value="2col_only_digit" onchange="renderAll()">
+                            <span><strong>2 ช่อง (ในไฟล์มี TH อยู่แล้ว):</strong> <code>XX XXXX XXXX</code> | <code>X</code></span>
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" name="col-format" value="3col_full" onchange="renderAll()">
+                            <span><strong>3 ช่อง (ตามไฟล์ CSV ลูกค้า):</strong> <code>XX XXXX XXXX</code> | <code>X</code> | <code>TH</code></span>
+                        </label>
+                    </div>
+                    <div id="th-space-option" style="margin-top: 6px; padding-left: 4px;">
+                        <label class="radio-label" style="font-size: 13px; color: #555;">
+                            <input type="checkbox" id="chk-space-before-th" onchange="renderAll()">
+                            <span>เว้นวรรคหน้า TH ในช่องที่ 2 (<code>8 TH</code> แทน <code>8TH</code>)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="preview-box">
+                    <div class="label">ตัวอย่างช่องที่จะถูกวางลงใน Excel (ซ้าย ➔ ขวา):</div>
+                    <div class="preview-cells" id="format-preview-cells">
+                        <div class="preview-cell col1">RJ 3390 1696</div>
+                        <div class="preview-cell col2">8TH</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>2. วิธีกรอกเลข 5 ตัวหลัง</span>
+                </div>
+
+                <div class="tabs">
+                    <button class="tab-btn active" onclick="switchMode('customer')">ตามไฟล์ลูกค้า (212 ราย)</button>
+                    <button class="tab-btn" onclick="switchMode('batch')">พิมพ์/สแกน ทีละเลข</button>
+                    <button class="tab-btn" onclick="switchMode('range')">รันเลขต่อเนื่อง</button>
+                </div>
+
+                <!-- MODE 1: CUSTOMER LIST AUTO-FILL -->
+                <div id="mode-customer">
+                    <div class="form-group">
+                        <label>เงื่อนไขการใส่รหัสในตารางลูกค้า</label>
+                        <select id="customer-filter-mode" onchange="applyCustomerSequence()">
+                            <option value="th_only">เฉพาะแถวที่ส่งจดหมาย (ที่มี TH / ข้ามแถวเว้นว่าง King Power)</option>
+                            <option value="all_rows">ใส่ทุกแถวเรียงตามลำดับ 1 ถึง 212</option>
+                        </select>
+                        <small>แถวที่เว้นว่างไว้ ระบบจะเว้นบรรทัดว่างใน Excel ให้ตรงบรรทัดเป๊ะ</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label>รันเลข 5 ตัวหลังอัตโนมัติ (หรือกรอกแยกทีละแถวด้านขวา)</label>
+                        <div class="input-row">
+                            <input type="text" id="cust-start-code" class="mono-input" value="16968" maxlength="6" placeholder="เช่น 16968 หรือ 1696">
+                            <select id="cust-direction" style="width: 155px;">
+                                <option value="down">นับถอยหลัง (-1)</option>
+                                <option value="up">นับเดินหน้า (+1)</option>
+                            </select>
+                        </div>
+                        <small>กรอก <strong>5 หลัก</strong> (เช่น <code>16968</code>) หรือ <strong>4 หลัก</strong> (เช่น <code>1696</code>) ระบบคำนวณตัวที่ 5 (Check Digit ไปรษณีย์ S10) ให้อัตโนมัติ!</small>
+                    </div>
+
+                    <button class="btn btn-primary btn-block" onclick="applyCustomerSequence()">
+                        ⚡ เติมเลขลงตารางลูกค้าทันที
+                    </button>
+                </div>
+
+                <!-- MODE 2: QUICK INPUT / BATCH -->
+                <div id="mode-batch" style="display:none;">
+                    <div class="form-group">
+                        <label>คีย์เลข 5 ตัวหลัง (หรือ 4 ตัวหน้า) แล้วกด Enter</label>
+                        <div class="input-row">
+                            <input type="text" id="single-code-input" class="mono-input" placeholder="เช่น 16968 หรือ 1696" onkeydown="if(event.key==='Enter') addSingleCode()">
+                            <button class="btn btn-primary" onclick="addSingleCode()" style="white-space:nowrap;">+ เพิ่ม</button>
+                        </div>
+                        <small id="single-check-hint" style="color: #2e7d32; font-weight: 600;"></small>
+                    </div>
+
+                    <div class="form-group">
+                        <label>หรือวางหลายบรรทัดรวดเดียว (บรรทัดละ 1 เลข)</label>
+                        <textarea id="bulk-textarea" rows="6" class="mono-input" style="font-size:15px !important;" placeholder="16968&#10;16954&#10;16945&#10;16937" oninput="renderAll()"></textarea>
+                        <small>พิมพ์แค่ 4 ตัว (เช่น <code>1696</code>) หรือ 5 ตัว (เช่น <code>16968</code> หรือ <code>1696 8</code>) ก็ได้</small>
+                    </div>
+
+                    <button class="btn btn-outline btn-block" onclick="document.getElementById('bulk-textarea').value=''; renderAll();">
+                        ล้างรายการที่พิมพ์
+                    </button>
+                </div>
+
+                <!-- MODE 3: RANGE GENERATOR -->
+                <div id="mode-range" style="display:none;">
+                    <div class="form-group">
+                        <label>เลขเริ่มต้น (4 หรือ 5 ตัวหลัง)</label>
+                        <input type="text" id="range-start" class="mono-input" value="16968" placeholder="เช่น 16968 หรือ 1696" oninput="renderAll()">
+                    </div>
+                    <div class="form-group">
+                        <label>จำนวนดวง / จำนวนแถวที่ต้องการสร้าง</label>
+                        <input type="number" id="range-count" value="16" min="1" max="1000" oninput="renderAll()">
+                    </div>
+                    <div class="form-group">
+                        <label>ทิศทางการรันเลขบนสติกเกอร์</label>
+                        <select id="range-dir" onchange="renderAll()">
+                            <option value="down">นับถอยหลัง (-1) เช่น 1696 8 ➔ 1695 4 ➔ 1694 5</option>
+                            <option value="up">นับเดินหน้า (+1) เช่น 1681 8 ➔ 1682 1 ➔ 1683 5</option>
+                        </select>
+                        <small>คำนวณหลักที่ 5 (Check Digit ไปรษณีย์ไทย) ให้ตรงกับสติกเกอร์จริงทุกดวง</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT PANEL: TABLE & COPY TO EXCEL -->
+        <div>
+            <div class="card">
+                <div class="toolbar">
+                    <div>
+                        <h2 style="margin:0; font-size:18px;">ตารางผลลัพธ์ (พร้อมคัดลอกลง Excel บนลงล่าง)</h2>
+                        <small style="color:var(--muted);">คลิกปุ่มสีเขียวด้านขวา แล้วไปคลิกช่องแรกใน Excel กด <strong>Ctrl + V</strong> ได้เลย</small>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button class="btn btn-success" onclick="copyForExcel()" style="font-size:16px; padding:12px 20px;">
+                            📋 คัดลอกไปวางใน Excel (บนลงล่าง)
+                        </button>
+                        <button class="btn btn-secondary" onclick="downloadCSV()">
+                            💾 ดาวน์โหลดไฟล์ CSV
+                        </button>
+                    </div>
+                </div>
+
+                <div class="summary-bar" id="summary-bar">
+                    <span>จำนวนแถวทั้งหมด: <strong id="stat-total">0</strong> แถว</span>
+                    <span>มีรหัสไปรษณีย์: <strong id="stat-filled">0</strong> รายการ</span>
+                    <span>เว้นว่าง: <strong id="stat-skipped">0</strong> รายการ</span>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr id="table-head-row">
+                                <th style="width:55px;">ลำดับ</th>
+                                <th style="width:85px;">บ้านเลขที่</th>
+                                <th>ชื่อ - สกุล (ลูกค้า)</th>
+                                <th style="width:130px;">กรอก 5 ตัวหลัง</th>
+                                <th style="width:155px;">ช่องที่ 1 (Excel)</th>
+                                <th style="width:95px;">ช่องที่ 2 (Excel)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="result-tbody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="toast">✅ คัดลอกสำเร็จ! นำไปกด Ctrl+V วางใน Excel ได้เลย</div>
+
+<script>
+// ข้อมูลลูกค้าทั้ง 212 รายการจากไฟล์
+const CUSTOMERS = [
+    { no: 1, house: "114/3", name: "V&A Holding Company", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 2, house: "114/4", name: "บริษัท สุริน โฮลดิ้งส์ จำกัด  /  Surin Holdings Ltd.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 3, house: "114/5", name: "Mr. Chen Jiang Shui ​", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 4, house: "114/6", name: "บริษัท วชิรคม จำกัด  /  Vachirakom Company Limited", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 5, house: "114/7", name: "Dr. Hans-Peter Deutsch", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 6, house: "114/8", name: "Mr. Chen Jiang Shui ​", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 7, house: "114/9", name: "บริษัท บลู แซฟไฟร์ โกลบอล แอลทีดี  /  Blue Saphir Global Ltd.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 8, house: "114/10", name: "Mr. JiangHai Lyu", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 9, house: "114/11", name: "บริษัท บลู แซฟไฟร์ โกลบอล แอลทีดี  /  Blue Saphir Global Ltd.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 10, house: "114/12", name: "นายฮิโรโนบุ นิชิอิ  /  Mr. Hironobu Nishii", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 11, house: "114/13", name: "นายหวัง ชุน  /  Mr. Wang Chun", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 12, house: "114/14", name: "นางปริษา กิจอิทธิ   /  Mrs. Parisa Kititti", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 13, house: "114/15", name: "นางสาวกชกร วชิรพงศ์, นางสาวหทัยชนก วชิรพงศ์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 14, house: "114/16", name: "นายสึบาซะ โยซาวา  /  Mr. Tsubasa Yozawa", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 15, house: "114/17", name: "นายกิตติยุต กิติคุณ, นายเจฟฟรี ไวลด์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 16, house: "114/18", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 17, house: "114/19", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 18, house: "114/20", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 19, house: "114/21", name: "นายโทมัส โฮวาร์ด โอลสัน  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 20, house: "114/22", name: "Mr. Chen Jiang Shui ​", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 21, house: "114/23", name: "Mr. Federico Guglielmo Barlocher​", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 22, house: "114/24", name: "นายสมบัติ แสงชาติ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 23, house: "114/25", name: "นางสาวชนิดา บุตรจินดา", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 24, house: "114/26", name: "นายสิทธิบัญญ์  บุญสาย ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 25, house: "114/27", name: "Mr. Ke Tang", hasTH: false, note: "" },
+    { no: 26, house: "114/28", name: "Mr. Wang Fang Yi ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 27, house: "114/29", name: "Mr. Wang Fang Yi ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 28, house: "114/30", name: "บริษัท มาสเตอร์อินเวสท์เม้นท์ แลนด์มาร์ค กรุ๊ป จำกัด", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 29, house: "114/31", name: "นายหิรัญ ตันมิตร, นายปริญญา วะนะศุข   ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 30, house: "114/32", name: "นายหิรัญ ตันมิตร", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 31, house: "114/33", name: "นายหิรัญ ตันมิตร, นายปริญญา วะนะศุข   ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 32, house: "114/34", name: "Ms. Yinxiao Zhao ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 33, house: "114/35", name: "Mr.  Ke Chaochao ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 34, house: "114/36", name: "Mr. Kaiwen Xu", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 35, house: "114/37", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 36, house: "114/38", name: "บริษัท บาจาจ ออโต้ ลิมิเต็ด  / Bajaj Auto Ltd. ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 37, house: "114/39", name: "Ms. Wang Xiao Ying", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 38, house: "114/40", name: "Mr. Patrik Selin ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 39, house: "114/41", name: "Ms. Mi-Jiun Tsai", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 40, house: "114/42", name: "Mr. Steven Nigel Smith ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 41, house: "114/43", name: "Mr. Mai Mang Lee,  Miss Lim Gate Kim", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 42, house: "114/44", name: "นางสาวจุฑาทิพ ศุภสวัสดิ์กุล, นางสาวพิฐชญาณ์ ศิริเมธานนท์  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 43, house: "114/45", name: "นายสุเมธ เศษธะพานิช ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 44, house: "114/46", name: "Mr. Lee Hee  Mong, Mrs. Chen  Ming-Li ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 45, house: "114/47", name: "บริษัท พีช ทีม จำกัด  /  Peach Team Limited   ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 46, house: "114/48", name: "Mr. Asgar Shakoor Patel ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 47, house: "114/49", name: "Mr. Yuh Long Lee", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 48, house: "114/50", name: "นายวิชัย วชิรพงศ์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 49, house: "114/51", name: "Mr. David Matheson Cave,  Mrs. Alison Clare Cave ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 50, house: "114/52", name: "Mr. Sebastiaan Burgmans", hasTH: false, note: "" },
+    { no: 51, house: "114/53", name: "Mr. Luc Leopold A. Gillijns", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 52, house: "114/54", name: "Mr. Luc Leopold A. Gillijns", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 53, house: "114/55", name: "Mr. Shane James Chesson", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 54, house: "114/56", name: "Faraday  International  Technology  Co.,Ltd ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 55, house: "114/57", name: "Mr. Sze Hon Wan Michael, Mrs. IP Pui Lan", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 56, house: "114/58", name: "Evelyn Rowland Esmond The Earl of Cromer", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 57, house: "114/59", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 58, house: "114/60", name: "Dragonfly Enterprise Limited     ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 59, house: "114/61", name: "Mr. Martin Olsen", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 60, house: "114/62", name: "Mr. Marcel Bechstedt ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 61, house: "114/63", name: "นาย ภาวัน สยามชัย", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 62, house: "114/64", name: "Mr. Huang Yishan  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 63, house: "114/65", name: "บริษัท ที่ดิน โชติพัฒน์ จำกัด  /  Chotipat Real Estate Co., Ltd. ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 64, house: "114/66", name: "นายณัฐพัชร์ ฟูพร้อมวงศ์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 65, house: "114/67", name: "Mrs. Tan Pheck Wah", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 66, house: "114/68", name: "Mr. Ismail  Nasir  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 67, house: "114/69", name: "Mr. Saloon Tham,  Ms. Katherine Ellen Janssen", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 68, house: "114/70", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 69, house: "114/71", name: "Mr. Wayne Tin Wing Wai , Mr. Ng Charles Siong Kwong", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 70, house: "114/72", name: "Mr. Cornel Anton Vinzenz Hogger", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 71, house: "114/73", name: "นางสาวกิตติยา ชัยเศวตกานนท์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 72, house: "114/74", name: "นายเจี้ยนฟง เขอ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 73, house: "114/75", name: "Mr.  Lee Jee Ba ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 74, house: "114/76", name: "บริษัท ฮีโร่ เคอเรจ จำกัด /  Hero Courage Limited", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 75, house: "114/77", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 76, house: "114/78", name: "บริษัท เมลีเลีย (ไทยแลนด์) จำกัด / Melilea (THAILAND) Co., Ltd ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 77, house: "114/79", name: " Mr. Jeffery Leong Hon Keong, Ms. June Koh Lay Hui", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 78, house: "114/80", name: "Mr. Yew Koh", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 79, house: "114/81", name: "นางสาวปัทมาลิน บุญนพ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 80, house: "114/82", name: "นายอิทธิชัย พูลวรลักษณ์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 81, house: "114/83", name: "Mr. Harry Mohan Daswani,  Mr. Praveen Mohan Daswani ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 82, house: "114/84", name: "บริษัท กีสยาม จำกัด / KEE SIAM CO., LTD", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 83, house: "114/85", name: "Mr. Brian Paul Baker", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 84, house: "114/86", name: "Mr. Su Weisong  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 85, house: "114/87", name: "Mr. Cheuk Ho", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 86, house: "114/88", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 87, house: "114/89", name: "Mr. Kenneth Vun", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 88, house: "114/90", name: "บริษัท ไออีแอล อินเวสเมนท์ จำกัด /  IEL Investments Ltd.  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 89, house: "114/91", name: "Mr. Kumar Motiram Lakhani,  Mr. Vishal Kumar Lakhani ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 90, house: "114/92", name: "Mrs. Manju Monish Kumar Lakhani ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 91, house: "114/93", name: "Ms. Yun-Chu Sun", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 92, house: "114/94", name: "นางฐิติมา วยากรณ์วิจิตร", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 93, house: "114/95", name: "นางฐิติมา วยากรณ์วิจิตร", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 94, house: "114/96", name: "นายพรคง ปัญญางาม ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 95, house: "114/97", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 96, house: "114/98", name: "Mr. Robert Buchinger", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 97, house: "114/99", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 98, house: "114/100", name: "บริษัท เฌอร์ แอสเซทส์ โฮลดิ้ง จำกัด / Cher  Assets  Holding Co., Ltd.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 99, house: "114/101", name: "นางสาวรัตนาวลี โรจนารุณ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 100, house: "114/102", name: "บริษัท เมเจอร์ เพอร์เฟ็คท์ ลิมิตเต็ด /  Major Perfect Co,.Ltd", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 101, house: "114/103", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 102, house: "114/104", name: "Ms. Lee Sun Shwu-Ju", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 103, house: "114/105", name: "Mr. Asgar Shakoor Patel   ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 104, house: "114/106", name: "Mr. Sebastiaan Burgmans", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 105, house: "114/107", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 106, house: "114/108", name: "นายประสิทธิ์ พิพัฒน์พันเลิศ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 107, house: "114/109", name: "นายวัชระ จงสุวัฒน์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 108, house: "114/110", name: " Mr. Michel Kurzer", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 109, house: "114/111", name: "Mr. Narendra Kumar Odhrani, Mrs. Vimla Narendra Kumar Odhrani  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 110, house: "114/112", name: "Mr.Koichi Ayukawa ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 111, house: "114/113", name: "Mr.Richard Roder", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 112, house: "114/114", name: "บริษัท ทาวเวอร์ เลเจ้นด์ จำกัด /  Tower Legend Ltd.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 113, house: "114/115", name: "Mr. Toshihiro Shibahara     ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 114, house: "114/116", name: "Mr. Asgar Shakoor Patel ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 115, house: "114/117", name: "นายกวิน กาญจนพาสน์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 116, house: "114/118", name: "บริษัท เกรสโก ปาร์ติชิปาซอยส์ โซซีเอตาเรียส เออิเรลี จำกัด", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 117, house: "114/119", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 118, house: "114/120", name: "Mr. Samir Chandrakant Patel", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 119, house: "114/121", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 120, house: "114/122", name: "นายวิชัย วชิรพงศ์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 121, house: "114/123", name: "Mrs. Pacheun Malaipan and Mr. Maarten Albert Kelder ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 122, house: "114/124", name: "ห้างหุ้นส่วนจำกัด ซิลเวอร์เบย์ / Silver Bay Limited", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 123, house: "114/125", name: "Mr. Ye Abin", hasTH: false, note: "" },
+    { no: 124, house: "114/126", name: "นางสาวณธิดารินทร์ วงษ์กรวิวัฒน์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 125, house: "114/127", name: "นางสาวดรุณี เอี่ยมวีรวงค์, นายธนกฤต ภูริจิรสิน ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 126, house: "114/128", name: "นางสาวกรวิกา วงศาริยวานิช", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 127, house: "114/129", name: "Ms. Xian Sufang", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 128, house: "114/130", name: "Mr. Lee Hee Mong, Mrs. Chen Ming Li ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 129, house: "114/131", name: "นายรักเกียรติ ตรีมหาฤกษ์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 130, house: "114/132", name: "นายจิรัฏฐ์ วิภากุล", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 131, house: "114/133", name: "Mrs. Chan Hung Kam", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 132, house: "114/134", name: "Mr. Hsun-Chih Tsai, Mrs. Chiung-Hui Huang  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 133, house: "114/135", name: "Ms. Zhouruo Lai", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 134, house: "114/136", name: "Mr. Yiu Ming Ho,  Mr. Cheuk Que Ho ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 135, house: "114/137", name: "Mr. Davide Rinaldi", hasTH: false, note: "" },
+    { no: 136, house: "114/138", name: "Mr. Christopher Paul Colman", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 137, house: "114/139", name: "นางอลิศรา รัตนวิชาธร", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 138, house: "114/140", name: "นายวิชัย วชิรพงศ์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 139, house: "114/141", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 140, house: "114/142", name: "Mr. Yiu Ming Ho,  Mr. Cheuk Que Ho", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 141, house: "114/143", name: "Ms. Ling Shen ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 142, house: "114/144", name: "Mr. Cornel Anton Vinzenz Hogger", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 143, house: "114/145", name: "บริษัทคริสตอฟพร๊อบ จำกัด / CRYPTOPROP CO., LTD.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 144, house: "114/146", name: " Mr. Binayak Dutta,  Mrs. Ira Dutta ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 145, house: "114/147", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 146, house: "114/148", name: "นางมัญชิมา มะกรวัฒนะ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 147, house: "114/149", name: "Mr. Asgar Shakoor Patel ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 148, house: "114/150", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 149, house: "114/151", name: "Mr. Patrick Malvaes", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 150, house: "114/152", name: "Mr. Jianfeng He", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 151, house: "114/153", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 152, house: "114/154", name: "นายรัชนันท์ กลอนกลาง ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 153, house: "114/155", name: "บริษัท โกลเด้น เอ้ก โฮลดิ้งส์ จำกัด / Golden Egg Holdings Limited", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 154, house: "114/156", name: "Mrs. Wing Yin Jess Tse", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 155, house: "114/157", name: "Mr. Pawich Thanonboonyakorn", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 156, house: "114/158", name: "Mr. Federico Guglielmo Barlocher​", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 157, house: "114/159", name: "Mr. Kenny Yap & Mr. Eng Hua Low", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 158, house: "114/160", name: "นาง สุธาวัลย์ ตราชู  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 159, house: "114/161", name: "Mr. Danny Leow Koon Huat  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 160, house: "114/162", name: "นายสุพันธุ์ มงคลสุธี ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 161, house: "114/163", name: "Wish Pharma International Limited", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 162, house: "114/164", name: "นายจวิ้น ผง  /  Mr. Jun Peng ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 163, house: "114/165", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 164, house: "114/166", name: "นายบูรณ์พิภพ พร้อมสรรพสุข", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 165, house: "114/167", name: "Mr. Henry Kwok Heng Au", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 166, house: "114/168", name: "Mr. Cheung Wai Cheung", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 167, house: "114/169", name: "Ms.Jou Hsing Alice", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 168, house: "114/170", name: "Mr. Olivier  Martin  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 169, house: "114/171", name: "Mrs. Vacharee Wallace", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 170, house: "114/172", name: "นายชาคริต ศรีเพียร ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 171, house: "114/173", name: "Mr. Frederic Herve Jerome Remi Scheffer", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 172, house: "114/174", name: "Mr. Krongwut Vachirachewin", hasTH: false, note: "" },
+    { no: 173, house: "114/175", name: "Ms. Phensiri Sathinavongnusar", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 174, house: "114/176", name: "นายวิชัย วชิรพงศ์ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 175, house: "114/177", name: " เดอะแบงเคอร์แลนด์ จำกัด  /  The Banker Land Co.,Ltd  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 176, house: "114/178", name: "บริษัท ไทยเมอร์รี่ จำกัด  /  Thai Merry Co.,Ltd", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 177, house: "114/179", name: "Ms. Nan-Ching Sun", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 178, house: "114/180", name: "Mr. Ng Keng Hooi, Ms. Leong Seet Lan", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 179, house: "114/181", name: "Mr. Munir Sadrudin Nanji,   Ms. Miwa Totani", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 180, house: "114/182", name: "Mr. Ryan Cecil Zwe, Ms. Anastasiia Nevolina", hasTH: false, note: "" },
+    { no: 181, house: "114/183", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 182, house: "114/184", name: "Mr. Vladyslav Yavorskyy", hasTH: false, note: "" },
+    { no: 183, house: "114/185", name: "Mrs. Ha Ching Yuk,  Mr. Hui Hon Tin,  Ms. Law Ching Ling   ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 184, house: "114/186", name: "นางสาวนารานิษฐ พันธ์มีเชาว์  ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 185, house: "114/187", name: "นายพิเทพ จันทรเสรีกุล", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 186, house: "114/188", name: "Mr. Robert James Cissell ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 187, house: "114/189", name: "Mr. Vladyslav Yavorskyy", hasTH: false, note: "" },
+    { no: 188, house: "114/190", name: "Mr. Yew Koh", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 189, house: "114/191", name: "Mr. Asgar Shakoor Patel ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 190, house: "114/192", name: "Mr. Chun Hung Lin,   Mrs. Chien-Juei Huang ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 191, house: "114/193", name: "Mr. Hoi Lun Kwong", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 192, house: "114/194", name: "นายจิรเดช สมภพรุ่งโรจน์", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 193, house: "114/195", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 194, house: "114/196", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 195, house: "114/197", name: "Ms. Wai Man Leung,  Mr. Kam Luen Ng", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 196, house: "114/198", name: "Mr. Masashi Nakazawa", hasTH: false, note: "" },
+    { no: 197, house: "114/199", name: " บริษัท ไฮน์เกอร์ (ประเทศไทย)จำกัด  /  Heinke Thailand Ltd.", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 198, house: "114/200", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 199, house: "114/201", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 200, house: "114/202", name: "Mr. Jørgen Poulsen Dannesboe", hasTH: false, note: "" },
+    { no: 201, house: "114/203", name: "Ms. Tomoko Yokoyama", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 202, house: "114/204", name: "King Power MahaNakhon", hasTH: false, note: "" },
+    { no: 203, house: "114/205", name: "นางสาววรรณี จุตรภัทรกิจ ", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 204, house: "114/206", name: "Mr. Yuan Gao", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 205, house: "114/207", name: "Mr. Patrick Hock Leong Lim", hasTH: false, note: "" },
+    { no: 206, house: "114/208", name: "Ms. Hsiang- yun Chou", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 207, house: "114/209", name: "Mr. Ibrahim Mohamed I Jaidah", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 208, house: "114/210", name: "Mr.Jan Heggelund", hasTH: false, note: "" },
+    { no: 209, house: "114/211", name: "Mr. Kenji Inoue", hasTH: false, note: "" },
+    { no: 210, house: "A", name: "King Power MahaNakorn Company Limited ( Group  A )", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 211, house: "B", name: "King Power MahaNakorn Company Limited ( Group  B )", hasTH: true, note: "EGM 2026 Invitation Letter" },
+    { no: 212, house: "C", name: "King Power MahaNakorn Company Limited ( Group  C )", hasTH: true, note: "EGM 2026 Invitation Letter" }
+];
+
+let currentMode = 'customer'; // 'customer', 'batch', 'range'
+let customerCodes = CUSTOMERS.map(() => "");
+
+// Normalize prefix to "XX XXXX"
+function normalizePrefix(raw) {
+    const clean = (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const match = clean.match(/^([A-Z]{2})(\d{0,4})/);
+    if (match) {
+        return match[1] + (match[2] ? ' ' + match[2] : '');
+    }
+    return raw.trim().toUpperCase();
+}
+
+// Get the 4 digits in prefix (e.g. "3390" from "RJ 3390")
+function getPrefixDigits(prefixStr) {
+    const digits = (prefixStr || '').replace(/\D/g, '');
+    return digits.padStart(4, '0').slice(0, 4);
+}
+
+// UPU S10 Standard Check Digit Calculation (Thailand Post 13-character barcode)
+// Weights for 8 digits: [8, 6, 4, 2, 3, 5, 9, 7]
+function calcS10CheckDigit(first4Digits, second4Digits) {
+    const d8 = (String(first4Digits).padStart(4, '0') + String(second4Digits).padStart(4, '0')).replace(/\D/g, '');
+    if (d8.length !== 8) return '';
+    const weights = [8, 6, 4, 2, 3, 5, 9, 7];
+    let sum = 0;
+    for (let i = 0; i < 8; i++) {
+        sum += parseInt(d8[i], 10) * weights[i];
+    }
+    const rem = 11 - (sum % 11);
+    if (rem === 10) return '0';
+    if (rem === 11) return '5';
+    return String(rem);
+}
+
+// Parse user 5-digit or 4-digit input -> { mid4: "1696", check: "8" }
+function parseTrailingInput(rawInput, prefixDigits) {
+    const digits = String(rawInput || '').replace(/\D/g, '');
+    if (!digits) return null;
+    if (digits.length === 4) {
+        return {
+            mid4: digits,
+            check: calcS10CheckDigit(prefixDigits, digits)
+        };
+    }
+    if (digits.length >= 5) {
+        const sub = digits.slice(-5);
+        return {
+            mid4: sub.slice(0, 4),
+            check: sub.slice(4, 5)
+        };
+    }
+    // If fewer than 4 digits, pad left with 0
+    const padded4 = digits.padStart(4, '0');
+    return {
+        mid4: padded4,
+        check: calcS10CheckDigit(prefixDigits, padded4)
+    };
+}
+
+function getColFormat() {
+    const el = document.querySelector('input[name="col-format"]:checked');
+    return el ? el.value : '2col_th_merged';
+}
+
+function formatExcelColumns(prefixFormatted, mid4, checkDigit) {
+    const fmt = getColFormat();
+    const spaceBeforeTH = document.getElementById('chk-space-before-th').checked;
+    if (!mid4) {
+        if (fmt === '3col_full') return ['', '', ''];
+        return ['', ''];
+    }
+    const col1 = `${prefixFormatted} ${mid4}`;
+    const thSuffix = spaceBeforeTH ? `${checkDigit} TH` : `${checkDigit}TH`;
+    if (fmt === '2col_th_merged') {
+        return [col1, thSuffix];
+    } else if (fmt === '2col_only_digit') {
+        return [col1, checkDigit];
+    } else {
+        return [col1, checkDigit, 'TH'];
+    }
+}
+
+function updatePreviewBox() {
+    const prefix = normalizePrefix(document.getElementById('prefix-input').value);
+    const pDigits = getPrefixDigits(prefix);
+    const chk = calcS10CheckDigit(pDigits, '1696') || '8';
+    const cols = formatExcelColumns(prefix, '1696', chk);
+    const container = document.getElementById('format-preview-cells');
+    const thOpt = document.getElementById('th-space-option');
+    thOpt.style.display = getColFormat() === '2col_th_merged' ? 'block' : 'none';
+
+    if (cols.length === 2) {
+        container.innerHTML = `
+            <div class="preview-cell col1">${cols[0]}</div>
+            <div class="preview-cell col2">${cols[1]}</div>
+        `;
+    } else {
+        container.innerHTML = `
+            <div class="preview-cell col1">${cols[0]}</div>
+            <div class="preview-cell col2">${cols[1]}</div>
+            <div class="preview-cell col3">${cols[2]}</div>
+        `;
+    }
+}
+
+function switchMode(mode) {
+    currentMode = mode;
+    document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
+        const modes = ['customer', 'batch', 'range'];
+        btn.classList.toggle('active', modes[idx] === mode);
+    });
+    document.getElementById('mode-customer').style.display = mode === 'customer' ? 'block' : 'none';
+    document.getElementById('mode-batch').style.display = mode === 'batch' ? 'block' : 'none';
+    document.getElementById('mode-range').style.display = mode === 'range' ? 'block' : 'none';
+    renderAll();
+}
+
+function applyCustomerSequence() {
+    const prefix = normalizePrefix(document.getElementById('prefix-input').value);
+    const pDigits = getPrefixDigits(prefix);
+    const filterMode = document.getElementById('customer-filter-mode').value;
+    const startRaw = document.getElementById('cust-start-code').value.trim();
+    const dir = document.getElementById('cust-direction').value;
+
+    const parsed = parseTrailingInput(startRaw, pDigits);
+    let currentMid = parsed ? parseInt(parsed.mid4, 10) : null;
+
+    CUSTOMERS.forEach((c, idx) => {
+        const shouldFill = (filterMode === 'all_rows') || c.hasTH;
+        if (shouldFill && currentMid !== null && currentMid >= 0) {
+            const midStr = String(currentMid).padStart(4, '0');
+            const chk = calcS10CheckDigit(pDigits, midStr);
+            customerCodes[idx] = midStr + chk;
+            currentMid += (dir === 'down' ? -1 : 1);
+        } else {
+            customerCodes[idx] = "";
+        }
+    });
+
+    renderAll();
+}
+
+function onCustomerRowInput(idx, val) {
+    customerCodes[idx] = val;
+    renderCustomerRowPreview(idx);
+    updateStats();
+}
+
+function onCustomerRowKeydown(e, idx) {
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        // Move to next active input
+        for (let next = idx + 1; next < CUSTOMERS.length; next++) {
+            const el = document.getElementById(`cust-inp-${next}`);
+            if (el) {
+                el.focus();
+                el.select();
+                break;
+            }
+        }
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        for (let prev = idx - 1; prev >= 0; prev--) {
+            const el = document.getElementById(`cust-inp-${prev}`);
+            if (el) {
+                el.focus();
+                el.select();
+                break;
+            }
+        }
+    }
+}
+
+function renderCustomerRowPreview(idx) {
+    const prefix = normalizePrefix(document.getElementById('prefix-input').value);
+    const pDigits = getPrefixDigits(prefix);
+    const raw = customerCodes[idx];
+    const parsed = parseTrailingInput(raw, pDigits);
+    const cols = parsed ? formatExcelColumns(prefix, parsed.mid4, parsed.check) : formatExcelColumns(prefix, '', '');
+
+    const td1 = document.getElementById(`cust-col1-${idx}`);
+    const td2 = document.getElementById(`cust-col2-${idx}`);
+    if (td1) td1.innerHTML = cols[0] ? `<span class="cell-code">${cols[0]}</span>` : `<span style="color:#ccc;">-</span>`;
+    if (td2) {
+        if (cols.length === 3) {
+            td2.innerHTML = cols[1] ? `<span class="cell-check">${cols[1]}</span> <span class="cell-check" style="background:#e8f5e9;color:#2e7d32;border-color:#c8e6c9;">${cols[2]}</span>` : `<span style="color:#ccc;">-</span>`;
+        } else {
+            td2.innerHTML = cols[1] ? `<span class="cell-check">${cols[1]}</span>` : `<span style="color:#ccc;">-</span>`;
+        }
+    }
+}
+
+function addSingleCode() {
+    const inp = document.getElementById('single-code-input');
+    const val = inp.value.trim();
+    if (!val) return;
+    const area = document.getElementById('bulk-textarea');
+    area.value = (area.value.trim() ? area.value.trim() + '\n' : '') + val;
+    inp.value = '';
+    inp.focus();
+    renderAll();
+}
+
+function getActiveRowsData() {
+    const prefix = normalizePrefix(document.getElementById('prefix-input').value);
+    const pDigits = getPrefixDigits(prefix);
+    const rows = [];
+
+    if (currentMode === 'customer') {
+        CUSTOMERS.forEach((c, idx) => {
+            const raw = customerCodes[idx];
+            const parsed = parseTrailingInput(raw, pDigits);
+            const cols = parsed ? formatExcelColumns(prefix, parsed.mid4, parsed.check) : formatExcelColumns(prefix, '', '');
+            rows.push({
+                no: c.no,
+                house: c.house,
+                name: c.name,
+                hasTH: c.hasTH,
+                note: c.note,
+                rawInput: raw,
+                parsed,
+                cols
+            });
+        });
+    } else if (currentMode === 'batch') {
+        const lines = document.getElementById('bulk-textarea').value.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+            const trimmed = line.trim();
+            if (!trimmed && lines.length === 1) return;
+            const parsed = parseTrailingInput(trimmed, pDigits);
+            const cols = parsed ? formatExcelColumns(prefix, parsed.mid4, parsed.check) : formatExcelColumns(prefix, '', '');
+            rows.push({
+                no: idx + 1,
+                house: '-',
+                name: trimmed ? `รายการที่ ${idx + 1}` : '(บรรทัดว่าง)',
+                hasTH: !!trimmed,
+                note: '',
+                rawInput: trimmed,
+                parsed,
+                cols
+            });
+        });
+    } else if (currentMode === 'range') {
+        const startRaw = document.getElementById('range-start').value.trim();
+        const count = Math.min(1000, Math.max(1, parseInt(document.getElementById('range-count').value || '1', 10)));
+        const dir = document.getElementById('range-dir').value;
+        const parsedStart = parseTrailingInput(startRaw, pDigits);
+        let curMid = parsedStart ? parseInt(parsedStart.mid4, 10) : 1696;
+
+        for (let i = 0; i < count; i++) {
+            const midStr = String(Math.max(0, curMid)).padStart(4, '0');
+            const chk = calcS10CheckDigit(pDigits, midStr);
+            const cols = formatExcelColumns(prefix, midStr, chk);
+            rows.push({
+                no: i + 1,
+                house: '-',
+                name: `ดวงที่ ${i + 1}`,
+                hasTH: true,
+                note: '',
+                rawInput: midStr + chk,
+                parsed: { mid4: midStr, check: chk },
+                cols
+            });
+            curMid += (dir === 'down' ? -1 : 1);
+        }
+    }
+    return rows;
+}
+
+function updateStats() {
+    const rows = getActiveRowsData();
+    const filled = rows.filter(r => r.parsed !== null).length;
+    document.getElementById('stat-total').textContent = rows.length;
+    document.getElementById('stat-filled').textContent = filled;
+    document.getElementById('stat-skipped').textContent = rows.length - filled;
+}
+
+function renderAll() {
+    updatePreviewBox();
+    const tbody = document.getElementById('result-tbody');
+    const rows = getActiveRowsData();
+    const is3Col = getColFormat() === '3col_full';
+
+    let html = '';
+    rows.forEach((r, idx) => {
+        const isSkipped = !r.parsed;
+        const col2Display = is3Col
+            ? (r.cols[1] ? `<span class="cell-check">${r.cols[1]}</span> <span class="cell-check" style="background:#e8f5e9;color:#2e7d32;border-color:#c8e6c9;">${r.cols[2]}</span>` : `<span style="color:#ccc;">-</span>`)
+            : (r.cols[1] ? `<span class="cell-check">${r.cols[1]}</span>` : `<span style="color:#ccc;">-</span>`);
+
+        if (currentMode === 'customer') {
+            html += `
+                <tr class="${isSkipped ? 'skipped-row' : ''}">
+                    <td><strong>${r.no}</strong></td>
+                    <td>${r.house}</td>
+                    <td style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${r.name.replace(/"/g, '&quot;')}">${r.name}</td>
+                    <td>
+                        <input type="text" id="cust-inp-${idx}" class="quick-input" value="${r.rawInput}" placeholder="5 ตัวหลัง"
+                            oninput="onCustomerRowInput(${idx}, this.value)"
+                            onkeydown="onCustomerRowKeydown(event, ${idx})">
+                    </td>
+                    <td id="cust-col1-${idx}">${r.cols[0] ? `<span class="cell-code">${r.cols[0]}</span>` : `<span style="color:#ccc;">-</span>`}</td>
+                    <td id="cust-col2-${idx}">${col2Display}</td>
+                </tr>
+            `;
+        } else {
+            html += `
+                <tr class="${isSkipped ? 'skipped-row' : ''}">
+                    <td><strong>${r.no}</strong></td>
+                    <td>${r.house}</td>
+                    <td>${r.name}</td>
+                    <td><code>${r.rawInput || '-'}</code></td>
+                    <td>${r.cols[0] ? `<span class="cell-code">${r.cols[0]}</span>` : `<span style="color:#ccc;">-</span>`}</td>
+                    <td>${col2Display}</td>
+                </tr>
+            `;
+        }
+    });
+
+    tbody.innerHTML = html;
+    updateStats();
+}
+
+function copyForExcel() {
+    const rows = getActiveRowsData();
+    // Create TSV lines (Tab-separated values paste directly into multiple Excel columns from top to bottom)
+    const tsvLines = rows.map(r => r.cols.join('\t'));
+    const tsvText = tsvLines.join('\n');
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(tsvText).then(() => {
+            showToast(`✅ คัดลอก ${rows.length} แถวแล้ว! กด Ctrl+V วางในช่อง Excel ได้เลย`);
+        }).catch(() => {
+            fallbackCopy(tsvText, rows.length);
+        });
+    } else {
+        fallbackCopy(tsvText, rows.length);
+    }
+}
+
+function fallbackCopy(text, count) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast(`✅ คัดลอก ${count} แถวแล้ว! กด Ctrl+V วางในช่อง Excel ได้เลย`);
+}
+
+function downloadCSV() {
+    const prefix = normalizePrefix(document.getElementById('prefix-input').value);
+    const pDigits = getPrefixDigits(prefix);
+    const rows = getActiveRowsData();
+
+    const csvEscape = (val) => {
+        const s = String(val ?? '');
+        if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+            return '"' + s.replace(/"/g, '""') + '"';
+        }
+        return s;
+    };
+
+    const lines = [
+        "นิติบุคคลอาคารชุดมหานคร,,,,,,",
+        ",,,,,,",
+        "114 ถนน นราธิวาสราชนครินทร์ แขวงสีลม เขตบางรัก กรุงเทพฯ 10500 ,,,,,,",
+        "โทร.02-062-1414 Tax ID: 0994001420017   ,,,,,,",
+        ",,Reminder Letter 2nd,,,,2026-11-30",
+        "ลำดับ,บ้านเลขที่,ชื่อ - สกุล,รหัสลงทะเบียนจดหมาย,,,หมายเหตุ",
+        ",House No,Co-owner name,,,,"
+    ];
+
+    rows.forEach(r => {
+        const col1 = r.parsed ? `${prefix} ${r.parsed.mid4}` : '';
+        const col2 = r.parsed ? r.parsed.check : '';
+        const col3 = (r.parsed || r.hasTH) ? 'TH' : '';
+        lines.push([
+            csvEscape(r.no),
+            csvEscape(r.house),
+            csvEscape(r.name),
+            csvEscape(col1),
+            csvEscape(col2),
+            csvEscape(col3),
+            csvEscape(r.note)
+        ].join(','));
+    });
+
+    // Add UTF-8 BOM so Excel opens Thai characters properly
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'รหัสลงทะเบียนจดหมาย_มหานคร.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+document.getElementById('prefix-input').addEventListener('input', () => {
+    renderAll();
+});
+
+// Initialize with the sticker sheet's first number (1696 8)
+window.addEventListener('DOMContentLoaded', () => {
+    applyCustomerSequence();
+});
+</script>
+
+</body>
+</html>
