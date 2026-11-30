@@ -411,25 +411,25 @@
                 </div>
 
                 <div class="form-group">
-                    <label>หมวดอักษรหน้า + เลขชุดแรก (Prefix)</label>
-                    <input type="text" id="prefix-input" class="mono-input" value="RJ 3390" placeholder="เช่น RJ 3390">
-                    <small>ระบบจะจัดช่องว่างเป็น <code>XX XXXX</code> ให้อัตโนมัติ เช่น <code>RJ 3390</code></small>
+                    <label>หมวดอักษรหน้า + เลข 4 ตัวแรก (Prefix)</label>
+                    <input type="text" id="prefix-input" class="mono-input" value="RJ 3390" maxlength="7" placeholder="เช่น RJ 3390">
+                    <small>ใส่แค่หมวดหน้า เช่น <code>RJ 3390</code> (ส่วนเลข 5 ตัวหลังให้กรอกที่ข้อ 2 ด้านล่าง)</small>
                 </div>
 
                 <div class="form-group">
                     <label>รูปแบบคอลัมน์เวลาคัดลอกไปวางใน Excel</label>
                     <div class="format-options">
                         <label class="radio-label">
-                            <input type="radio" name="col-format" value="2col_th_merged" checked onchange="renderAll()">
-                            <span><strong>2 ช่อง:</strong> <code>XX XXXX XXXX</code> | <code>XTH</code> (หรือ <code>X TH</code>)</span>
+                            <input type="radio" name="col-format" value="2col_only_digit" checked onchange="renderAll()">
+                            <span><strong>2 ช่อง (คอลัมน์ D, E — ในไฟล์มี TH ที่คอลัมน์ F แล้ว):</strong> <code>RJ 3390 1681</code> | <code>8</code></span>
                         </label>
                         <label class="radio-label">
-                            <input type="radio" name="col-format" value="2col_only_digit" onchange="renderAll()">
-                            <span><strong>2 ช่อง (ในไฟล์มี TH อยู่แล้ว):</strong> <code>XX XXXX XXXX</code> | <code>X</code></span>
+                            <input type="radio" name="col-format" value="2col_th_merged" onchange="renderAll()">
+                            <span><strong>2 ช่อง (รวม TH):</strong> <code>RJ 3390 1681</code> | <code>8TH</code> (หรือ <code>8 TH</code>)</span>
                         </label>
                         <label class="radio-label">
                             <input type="radio" name="col-format" value="3col_full" onchange="renderAll()">
-                            <span><strong>3 ช่อง (ตามไฟล์ CSV ลูกค้า):</strong> <code>XX XXXX XXXX</code> | <code>X</code> | <code>TH</code></span>
+                            <span><strong>3 ช่อง (คอลัมน์ D, E, F):</strong> <code>RJ 3390 1681</code> | <code>8</code> | <code>TH</code></span>
                         </label>
                     </div>
                     <div id="th-space-option" style="margin-top: 6px; padding-left: 4px;">
@@ -472,15 +472,15 @@
                     </div>
 
                     <div class="form-group">
-                        <label>รันเลข 5 ตัวหลังอัตโนมัติ (หรือกรอกแยกทีละแถวด้านขวา)</label>
+                        <label>รันเลข 5 ตัวหลังอัตโนมัติ (พิมพ์ปุ๊บ ตารางเปลี่ยนทันที)</label>
                         <div class="input-row">
-                            <input type="text" id="cust-start-code" class="mono-input" value="16968" maxlength="6" placeholder="เช่น 16968 หรือ 1696">
-                            <select id="cust-direction" style="width: 155px;">
-                                <option value="down">นับถอยหลัง (-1)</option>
-                                <option value="up">นับเดินหน้า (+1)</option>
+                            <input type="text" id="cust-start-code" class="mono-input" value="16818" maxlength="6" placeholder="เช่น 16818 หรือ 1681" oninput="applyCustomerSequence()">
+                            <select id="cust-direction" style="width: 170px;" onchange="applyCustomerSequence()">
+                                <option value="up" selected>นับเดินหน้า (+1) ⬆</option>
+                                <option value="down">นับถอยหลัง (-1) ⬇</option>
                             </select>
                         </div>
-                        <small>กรอก <strong>5 หลัก</strong> (เช่น <code>16968</code>) หรือ <strong>4 หลัก</strong> (เช่น <code>1696</code>) ระบบคำนวณตัวที่ 5 (Check Digit ไปรษณีย์ S10) ให้อัตโนมัติ!</small>
+                        <small>กรอก <strong>5 หลัก</strong> (เช่น <code>16818</code>) หรือ <strong>4 หลัก</strong> (เช่น <code>1681</code>) ระบบคำนวณตัวที่ 5 (Check Digit ไปรษณีย์) ให้อัตโนมัติ!</small>
                     </div>
 
                     <button class="btn btn-primary btn-block" onclick="applyCustomerSequence()">
@@ -799,14 +799,14 @@ const CUSTOMERS = [
 let currentMode = 'customer'; // 'customer', 'batch', 'range'
 let customerCodes = CUSTOMERS.map(() => "");
 
-// Normalize prefix to "XX XXXX"
+// Normalize prefix to "XX XXXX" (strictly 2 letters + 4 digits so extra digits don't spill in)
 function normalizePrefix(raw) {
     const clean = (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const match = clean.match(/^([A-Z]{2})(\d{0,4})/);
     if (match) {
         return match[1] + (match[2] ? ' ' + match[2] : '');
     }
-    return raw.trim().toUpperCase();
+    return raw.trim().toUpperCase().slice(0, 7);
 }
 
 // Get the 4 digits in prefix (e.g. "3390" from "RJ 3390")
@@ -1208,7 +1208,11 @@ function showToast(msg) {
 }
 
 document.getElementById('prefix-input').addEventListener('input', () => {
-    renderAll();
+    if (currentMode === 'customer') {
+        applyCustomerSequence();
+    } else {
+        renderAll();
+    }
 });
 
 // Initialize with the sticker sheet's first number (1696 8)
