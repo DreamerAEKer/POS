@@ -1051,7 +1051,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.71 (21/12/2026)', // Fix logout modal, pack barcode layout, desktop UI & Enter-to-login
+    VERSION: '0.99.72 (21/12/2026)', // Fix modal Scan buttons, duplicate barcode popup, stock sort & long-press edit
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1870,12 +1870,31 @@ const App = {
                  </div>
             </div>
 
-            <!-- Tabs -->
-            <div class="filter-bar" style="margin-top:20px;">
+            <!-- Tabs & Sort -->
+            <div class="filter-bar" style="margin-top:20px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
                 <button class="filter-btn ${App.state.stockTab === 'all' ? 'active' : ''}" onclick="App.setStockTab('all')">ทั้งหมด</button>
                 <button class="filter-btn ${App.state.stockTab === 'low' ? 'active' : ''}" onclick="App.setStockTab('low')">ใกล้หมด (Low)</button>
                 <button class="filter-btn ${App.state.stockTab === 'new' ? 'active' : ''}" onclick="App.setStockTab('new')">มาใหม่ (New)</button>
                 <button class="filter-btn ${App.state.stockTab === 'groups' ? 'active' : ''}" onclick="App.setStockTab('groups')" ${App.state.stockBulkMode ? 'disabled title="ออกจากโหมดจัดหมวดก่อน"' : ''}>แยกหมวดหมู่</button>
+                <select id="stock-sort-select" onchange="App.setStockSortSelect(this.value)" style="margin-left:auto; padding:8px 12px; border-radius:20px; border:1px solid #cbd5e1; background:#fff; font-size:13px; font-weight:600; color:#1e293b; max-width:100%;">
+                    ${(() => {
+                        const cur = `${App.state.stockSort.column}:${App.state.stockSort.direction}`;
+                        const opts = [
+                            ['name:asc', 'เรียง: ชื่อสินค้า (ก-ฮ)'],
+                            ['stock:desc', 'เรียง: สต็อก มาก ➔ น้อย'],
+                            ['stock:asc', 'เรียง: สต็อก น้อย ➔ มาก'],
+                            ['costValue:desc', 'เรียง: มูลค่าทุนรวม มาก ➔ น้อย'],
+                            ['costValue:asc', 'เรียง: มูลค่าทุนรวม น้อย ➔ มาก'],
+                            ['salesValue:desc', 'เรียง: มูลค่าขายรวม มาก ➔ น้อย'],
+                            ['salesValue:asc', 'เรียง: มูลค่าขายรวม น้อย ➔ มาก'],
+                            ['cost:desc', 'เรียง: ต้นทุน/ชิ้น สูง ➔ ต่ำ'],
+                            ['price:desc', 'เรียง: ราคาขาย สูง ➔ ต่ำ'],
+                            ['price:asc', 'เรียง: ราคาขาย ต่ำ ➔ สูง'],
+                            ['updatedAt:desc', 'เรียง: อัปเดตล่าสุด']
+                        ];
+                        return opts.map(([v, label]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${label}</option>`).join('');
+                    })()}
+                </select>
             </div>
 
             ${App.state.stockBulkMode ? `
@@ -1969,6 +1988,28 @@ const App = {
         await App.alert(`จัดหมวดหมู่เรียบร้อย ${changed} รายการ${syncNote}`);
     },
 
+    setStockSortSelect: (val) => {
+        const [column, direction] = String(val || 'name:asc').split(':');
+        App.state.stockSort = { column: column || 'name', direction: direction || 'asc' };
+        App.renderView('stock');
+    },
+
+    startStockLongPress: (productId) => {
+        App.cancelStockLongPress();
+        App._stockLongPressTimer = setTimeout(() => {
+            App._stockLongPressTimer = null;
+            if (navigator.vibrate) { try { navigator.vibrate(30); } catch (_) {} }
+            App.openProductModal(productId);
+        }, 450);
+    },
+
+    cancelStockLongPress: () => {
+        if (App._stockLongPressTimer) {
+            clearTimeout(App._stockLongPressTimer);
+            App._stockLongPressTimer = null;
+        }
+    },
+
     toggleStockSort: (column) => {
         if (App.state.stockSort.column === column) {
             // Toggle direction
@@ -2015,6 +2056,15 @@ const App = {
             if (column === 'name') {
                 valA = (valA || '').toLowerCase();
                 valB = (valB || '').toLowerCase();
+            } else if (column === 'costValue') {
+                valA = (Number(a.stock) || 0) * (Number(a.cost) || 0);
+                valB = (Number(b.stock) || 0) * (Number(b.cost) || 0);
+            } else if (column === 'salesValue') {
+                valA = (Number(a.stock) || 0) * (Number(a.price) || 0);
+                valB = (Number(b.stock) || 0) * (Number(b.price) || 0);
+            } else if (column === 'cost' || column === 'price' || column === 'stock' || column === 'updatedAt') {
+                valA = Number(valA) || 0;
+                valB = Number(valB) || 0;
             }
 
             if (valA < valB) return direction === 'asc' ? -1 : 1;
@@ -2041,7 +2091,9 @@ const App = {
         const visibleIds = products.map(p => p.id);
         const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => App.state.selectedStockProductIds.includes(id));
         const mobileRowsHtml = products.map(p => `
-            <article id="stock-mobile-${p.id}" class="stock-mobile-item ${App.state.selectedStockProductIds.includes(p.id) ? 'stock-row-selected' : ''}">
+            <article id="stock-mobile-${p.id}" class="stock-mobile-item ${App.state.selectedStockProductIds.includes(p.id) ? 'stock-row-selected' : ''}"
+                ontouchstart="App.startStockLongPress('${p.id}')" ontouchend="App.cancelStockLongPress()" ontouchmove="App.cancelStockLongPress()" ontouchcancel="App.cancelStockLongPress()"
+                onmousedown="App.startStockLongPress('${p.id}')" onmouseup="App.cancelStockLongPress()" onmouseleave="App.cancelStockLongPress()">
                 ${App.state.stockBulkMode ? `<label class="stock-mobile-select"><input type="checkbox" aria-label="เลือก ${Utils.escapeHTML(p.name)}" ${App.state.selectedStockProductIds.includes(p.id) ? 'checked' : ''} onchange="App.toggleStockProductSelection('${p.id}', this.checked)"></label>` : ''}
                 <div class="stock-mobile-thumb">
                     ${p.image ? `<img src="${p.image}" alt="">` : '<span class="material-symbols-rounded">inventory_2</span>'}
@@ -2115,7 +2167,9 @@ const App = {
             const costAlert = !p.cost ? 'color:orange;' : '';
 
             return `
-                                <tr id="stock-item-${p.id}" class="${App.state.selectedStockProductIds.includes(p.id) ? 'stock-row-selected' : ''}" style="border-bottom:1px solid #eee;">
+                                <tr id="stock-item-${p.id}" class="${App.state.selectedStockProductIds.includes(p.id) ? 'stock-row-selected' : ''}" style="border-bottom:1px solid #eee;"
+                                    ontouchstart="App.startStockLongPress('${p.id}')" ontouchend="App.cancelStockLongPress()" ontouchmove="App.cancelStockLongPress()" ontouchcancel="App.cancelStockLongPress()"
+                                    onmousedown="App.startStockLongPress('${p.id}')" onmouseup="App.cancelStockLongPress()" onmouseleave="App.cancelStockLongPress()">
                                     ${App.state.stockBulkMode ? `<td style="padding:12px;"><input type="checkbox" aria-label="เลือก ${Utils.escapeHTML(p.name)}" ${App.state.selectedStockProductIds.includes(p.id) ? 'checked' : ''} onchange="App.toggleStockProductSelection('${p.id}', this.checked)"></td>` : ''}
                                     <td style="padding:10px;">
                                         <div style="display:flex; align-items:center; gap:10px;">
@@ -2842,7 +2896,7 @@ const App = {
                         <label style="font-weight:bold;">บาร์โค้ดสินค้า (ขวด / ชิ้น)</label>
                         <div style="display:flex; gap:5px;">
                             <input type="text" id="p-barcode" value="${product && product.hasBarcode !== false ? product.barcode : ''}" placeholder="สแกนบาร์โค้ดขวด/ชิ้น" style="flex:1;">
-                            <button type="button" class="secondary-btn" onclick="document.getElementById('p-barcode').focus()">Scan</button>
+                            <button type="button" class="secondary-btn" onclick="App.scanIntoInput('p-barcode')">Scan</button>
                         </div>
                         <small style="color:#667085;">ใช้ยิงขายปลีกทีละขวด/ชิ้น (ปล่อยว่างได้)</small>
                     </div>
@@ -2850,7 +2904,7 @@ const App = {
                         <label style="font-weight:bold; color:#0d47a1;">📦 บาร์โค้ดลัง / แพ็ค (ถ้ามี)</label>
                         <div style="display:flex; gap:5px;">
                             <input type="text" id="p-pack-barcode" value="${product ? (product.packBarcode || '') : ''}" placeholder="สแกนบาร์โค้ดข้างลังที่นี่" style="flex:1; border-color:#90caf9;">
-                            <button type="button" class="secondary-btn" onclick="document.getElementById('p-pack-barcode').focus()">Scan</button>
+                            <button type="button" class="secondary-btn" onclick="App.scanIntoInput('p-pack-barcode')">Scan</button>
                         </div>
                         <small style="color:#1565c0;">ยิงขายยกลัง หรือยิงหาสินค้าเพื่อรับสต็อก</small>
                     </div>
@@ -3126,15 +3180,23 @@ const App = {
                 const expiryDate = document.getElementById('p-expiry').value;
                 const tags = Array.from(document.querySelectorAll('input[name="p-tags"]:checked')).map(cb => cb.value);
 
-                // --- Duplicate Barcode Check ---
-                const existingProduct = hasBarcode
-                    ? App.state.products.find(p => p.hasBarcode !== false && p.barcode === barcode && p.id !== id)
-                    : null;
+                // --- Duplicate Barcode Check (checks both piece barcode & pack/carton barcode) ---
+                const packBarcodeCheckVal = (document.getElementById('p-pack-barcode')?.value || '').trim();
+                let dupCode = '';
+                let existingProduct = null;
+                if (hasBarcode) {
+                    existingProduct = App.findDuplicateBarcodeProduct(barcode, id);
+                    if (existingProduct) dupCode = barcode;
+                }
+                if (!existingProduct && packBarcodeCheckVal) {
+                    existingProduct = App.findDuplicateBarcodeProduct(packBarcodeCheckVal, id);
+                    if (existingProduct) dupCode = packBarcodeCheckVal;
+                }
 
                 if (existingProduct) {
                     const isQuick = existingProduct.name.startsWith('(ขายด่วน)');
-                    if (isQuick) {
-                        if (!await App.confirm(`ตรวจสอบพบ "ประวัติการขายด่วน" ที่รอดำเนินการ\\n(คุณเคยขายติดลบไป ${existingProduct.stock} ชิ้น)\\n\\nระบบจะทำการอัปเดตข้อมูล และนำปริมาณที่กรอกมาหักลบยอดค้างให้โดยอัตโนมัติ (หักลบแล้วเหลือ ${stock + existingProduct.stock} ชิ้น)\\n\\nคุณต้องการแก้ไขและหักลบสต็อกอัตโนมัติหรือไม่?`)) {
+                    if (isQuick && dupCode === barcode) {
+                        if (!await App.confirm(`ตรวจสอบพบ "ประวัติการขายด่วน" ที่รอดำเนินการ\n(คุณเคยขายติดลบไป ${existingProduct.stock} ชิ้น)\n\nระบบจะทำการอัปเดตข้อมูล และนำปริมาณที่กรอกมาหักลบยอดค้างให้โดยอัตโนมัติ (หักลบแล้วเหลือ ${stock + existingProduct.stock} ชิ้น)\n\nคุณต้องการแก้ไขและหักลบสต็อกอัตโนมัติหรือไม่?`)) {
                             return;
                         }
 
@@ -3143,32 +3205,7 @@ const App = {
                         stock = stock + existingProduct.stock; // Math: e.g. 20 + (-5) = 15
                         // Let it continue to save!
                     } else {
-                        const warningHtml = `
-                            <div id="dup-warning-overlay" style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:2000; display:flex; align-items:center; justify-content:center;">
-                                <div style="background:white; padding:20px; border-radius:10px; width:90%; max-width:400px; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,0.3);">
-                                    <div style="font-size:48px; margin-bottom:10px;">⚠️</div>
-                                    <h3 style="margin-bottom:10px;">บาร์โค้ดนี้มีอยู่แล้ว!</h3>
-                                    <div style="background:#f0f0f0; padding:10px; border-radius:5px; margin-bottom:15px; text-align:left; font-size:14px;">
-                                        <div><strong>สินค้า:</strong> ${existingProduct.name}</div>
-                                        <div><strong>ราคา:</strong> ฿${Utils.formatCurrency(existingProduct.price)}</div>
-                                        <div><strong>สต็อกเดิม:</strong> ${existingProduct.stock}</div>
-                                    </div>
-                                    <p style="margin-bottom:15px; font-size:14px;">คุณต้องการทำรายการอย่างไร?</p>
-                                    <div style="display:flex; flex-direction:column; gap:8px;">
-                                        <button class="primary-btn" onclick="App.combineStock('${existingProduct.id}', ${stock})">
-                                            📥 รวมสต็อก (เพิ่ม +${stock})
-                                        </button>
-                                        <button class="secondary-btn" onclick="App.switchToEdit('${existingProduct.id}')">
-                                            ✏️ แก้ไขสินค้าเดิม
-                                        </button>
-                                        <button class="secondary-btn" style="background:#fff; border:1px solid #ddd;" onclick="document.getElementById('dup-warning-overlay').remove()">
-                                            ❌ ยกเลิก
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        `;
-                        document.body.insertAdjacentHTML('beforeend', warningHtml);
+                        App.showDuplicateBarcodePopup(existingProduct, dupCode, stock);
                         return; // STOP SAVE
                     }
                 }
@@ -3216,7 +3253,55 @@ const App = {
         App.setupCategorySuggestions('p-group', 'p-group-suggestions');
     },
 
-    // --- Duplicate Check Helpers ---
+    // --- Duplicate Check & Input Scan Helpers ---
+    scanIntoInput: (inputId) => {
+        App._scanTargetInputId = inputId;
+        App.openCameraScanner();
+    },
+
+    findDuplicateBarcodeProduct: (code, excludeId = '') => {
+        const clean = String(code || '').trim();
+        if (!clean) return null;
+        return App.state.products.find(p =>
+            String(p.id) !== String(excludeId) && (
+                (p.hasBarcode !== false && p.barcode === clean) ||
+                (p.packBarcode && p.packBarcode === clean)
+            )
+        ) || null;
+    },
+
+    showDuplicateBarcodePopup: (existingProduct, dupCode = '', stockToAdd = 0) => {
+        document.getElementById('dup-warning-overlay')?.remove();
+        const warningHtml = `
+            <div id="dup-warning-overlay" style="position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:20000; display:flex; align-items:center; justify-content:center; padding:16px;">
+                <div style="background:white; padding:20px; border-radius:14px; width:100%; max-width:400px; text-align:center; box-shadow:0 8px 30px rgba(0,0,0,0.3);">
+                    <div style="font-size:44px; margin-bottom:6px;">⚠️</div>
+                    <h3 style="margin:0 0 8px;">บาร์โค้ดนี้มีอยู่แล้ว!</h3>
+                    ${dupCode ? `<div style="font-family:monospace; font-size:13px; color:#b91c1c; background:#fef2f2; padding:4px 10px; border-radius:6px; display:inline-block; margin-bottom:10px;">${Utils.escapeHTML(dupCode)}</div>` : ''}
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:12px; border-radius:8px; margin-bottom:14px; text-align:left; font-size:14px; line-height:1.6;">
+                        <div><strong>สินค้า:</strong> ${Utils.escapeHTML(existingProduct.name)}</div>
+                        <div><strong>ราคาขาย:</strong> ฿${Utils.formatCurrency(existingProduct.price)}</div>
+                        <div><strong>สต็อกคงเหลือ:</strong> ${existingProduct.stock} ${Utils.escapeHTML(existingProduct.unitLabel || 'ชิ้น')}</div>
+                    </div>
+                    <p style="margin:0 0 14px; font-size:14px; color:#475569;">ต้องการไปแก้ไขข้อมูลสินค้าที่ใช้บาร์โค้ดนี้เลยหรือไม่?</p>
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        <button class="primary-btn" onclick="App.switchToEdit('${existingProduct.id}')">
+                            ✏️ ไปแก้ไขสินค้านี้เลย
+                        </button>
+                        ${stockToAdd > 0 ? `
+                        <button class="secondary-btn" onclick="App.combineStock('${existingProduct.id}', ${stockToAdd})">
+                            📥 รวมสต็อกเดิม (เพิ่ม +${stockToAdd})
+                        </button>` : ''}
+                        <button class="secondary-btn" style="background:#fff; border:1px solid #cbd5e1; color:#334155;" onclick="document.getElementById('dup-warning-overlay').remove()">
+                            ❌ ปิดหน้าต่างนี้
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.insertAdjacentHTML('beforeend', warningHtml);
+    },
+
     combineStock: async (id, addedQty) => {
         const product = App.state.products.find(p => p.id === id);
         if (product) {
@@ -4376,6 +4461,23 @@ const App = {
         if (!isManual && scanner.lastCode === code && now - scanner.lastAt < 1200) return;
         scanner.lastCode = code;
         scanner.lastAt = now;
+        if (App._scanTargetInputId) {
+            const targetId = App._scanTargetInputId;
+            App._scanTargetInputId = null;
+            const targetInput = document.getElementById(targetId);
+            if (targetInput) {
+                targetInput.value = code;
+                targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            App.playScanFeedback(true);
+            App.closeCameraScanner();
+            const currentProdId = document.getElementById('p-id')?.value || '';
+            const dup = App.findDuplicateBarcodeProduct(code, currentProdId);
+            if (dup) {
+                App.showDuplicateBarcodePopup(dup, code, 0);
+            }
+            return;
+        }
         App.setCameraScannerStatus(`อ่านบาร์โค้ด ${code} — กำลังตรวจสอบ...`);
         await App.handleBarcodeScan(code);
         if (scanner.active && !DB.getSettings().scannerPriceCheckMode) {
