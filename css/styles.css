@@ -3159,3 +3159,46 @@ button {
     font-size: 15px;
     min-height: 42px;
 }
+
+
+/* --- Desktop Web UI Polish (v0.99.71) --- */
+#sidebar .nav-menu {
+    gap: 4px;
+    padding: 6px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+#sidebar .nav-menu::-webkit-scrollbar {
+    display: none;
+}
+#sidebar .nav-item {
+    padding: 8px 4px;
+    font-size: 12.5px;
+    line-height: 1.2;
+    gap: 2px;
+}
+#sidebar .nav-item span:first-child {
+    font-size: 24px;
+    margin-bottom: 1px;
+}
+#cart-panel .cart-items {
+    display: flex;
+    flex-direction: column;
+}
+#cart-panel .cart-items .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--neutral-400);
+    gap: 8px;
+}
+#cart-panel .cart-items .empty-state .material-symbols-rounded {
+    font-size: 48px;
+    opacity: 0.45;
+}
+#cart-panel .cart-footer {
+    padding-bottom: 24px;
+}

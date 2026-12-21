@@ -2819,19 +2819,38 @@ const App = {
             <form id="product-form" style="display:flex; flex-direction:column; gap:10px; margin-top:15px;">
                 <input type="hidden" id="p-id" value="${product ? product.id : ''}">
                 
-                <div style="display:flex; flex-wrap:wrap; gap:15px;">
-                    <div style="flex: 1 1 250px;">
-                        <label>บาร์โค้ด (ไม่บังคับ)</label>
+                <div style="display:flex; flex-wrap:wrap; gap:12px;">
+                    <div style="flex: 1 1 240px;">
+                        <label style="font-weight:bold;">บาร์โค้ดสินค้า (ขวด / ชิ้น)</label>
                         <div style="display:flex; gap:5px;">
-                            <input type="text" id="p-barcode" value="${product && product.hasBarcode !== false ? product.barcode : ''}" placeholder="สแกน พิมพ์ หรือปล่อยว่าง" style="flex:1;">
+                            <input type="text" id="p-barcode" value="${product && product.hasBarcode !== false ? product.barcode : ''}" placeholder="สแกนบาร์โค้ดขวด/ชิ้น" style="flex:1;">
                             <button type="button" class="secondary-btn" onclick="document.getElementById('p-barcode').focus()">Scan</button>
                         </div>
-                        <small style="color:#667085;">ถ้าปล่อยว่าง ระบบจะสร้างรหัสภายในและแสดงสินค้านี้ไว้หน้าขาย</small>
+                        <small style="color:#667085;">ใช้ยิงขายปลีกทีละขวด/ชิ้น (ปล่อยว่างได้)</small>
                     </div>
-                     <div style="flex: 1 1 200px;">
-                        <label>หมวดหมู่ (ปล่อยว่างถ้าไม่มี)</label>
+                    <div style="flex: 1 1 240px;">
+                        <label style="font-weight:bold; color:#0d47a1;">📦 บาร์โค้ดลัง / แพ็ค (ถ้ามี)</label>
+                        <div style="display:flex; gap:5px;">
+                            <input type="text" id="p-pack-barcode" value="${product ? (product.packBarcode || '') : ''}" placeholder="สแกนบาร์โค้ดข้างลังที่นี่" style="flex:1; border-color:#90caf9;">
+                            <button type="button" class="secondary-btn" onclick="document.getElementById('p-pack-barcode').focus()">Scan</button>
+                        </div>
+                        <small style="color:#1565c0;">ยิงขายยกลัง หรือยิงหาสินค้าเพื่อรับสต็อก</small>
+                    </div>
+                </div>
+
+                <div style="display:flex; flex-wrap:wrap; gap:12px; background:#f5faff; border:1px solid #b8daff; border-radius:8px; padding:10px;">
+                    <div style="flex: 1 1 140px;">
+                        <label style="font-size:13px; font-weight:bold; color:#0d47a1;">1 ลัง/แพ็ค มีกี่ขวด/ชิ้น</label>
+                        <input type="number" id="p-wholesale-qty" value="${product ? (product.wholesaleQty || '') : ''}" placeholder="เช่น 12" style="width:100%;" oninput="const sc=document.getElementById('sc-per-pack'); if(sc){ sc.value=this.value; App.calcStockPreview(); }">
+                    </div>
+                    <div style="flex: 1 1 160px;">
+                        <label style="font-size:13px; font-weight:bold; color:#0d47a1;">ราคาขายยกลัง/แพ็ค (บาท)</label>
+                        <input type="number" step="0.5" id="p-wholesale-price" value="${product ? (product.wholesalePrice || '') : ''}" placeholder="ใส่ถ้ามีราคาเหมาลัง" style="width:100%;">
+                    </div>
+                    <div style="flex: 1 1 180px;">
+                        <label style="font-size:13px; font-weight:bold; color:#333;">หมวดหมู่</label>
                         <input type="text" id="p-group" list="group-list" value="${product && product.group ? product.group : ''}"
-                            placeholder="เช่น น้ำอัดลม, ไข่ไก่" style="width:100%;">
+                            placeholder="เช่น สุรา/เบียร์, น้ำอัดลม" style="width:100%;">
                         <datalist id="group-list">
                             ${existingGroups.map(g => `<option value="${g}">`).join('')}
                         </datalist>
@@ -2885,42 +2904,17 @@ const App = {
                             </div>
                              <!-- Inline Stock Calculator -->
                              <div id="stock-calc-panel" class="hidden" style="background:var(--neutral-100); padding:10px; margin-top:5px; border-radius:8px; border:1px solid var(--neutral-300);">
-                                <div style="font-size:12px; color:#666; margin-bottom:5px;">เครื่องมือช่วยคำนวณสต็อก</div>
+                                <div style="font-size:12px; color:#666; margin-bottom:5px;">รับของเข้าเป็นลัง (คำนวณเป็นจำนวนขวด/ชิ้นอัตโนมัติ)</div>
                                 <div style="display:flex; gap:5px; align-items:center;">
-                                    <input type="number" id="sc-packs" placeholder="ลัง" style="flex:1; padding:5px; text-align:center;" oninput="App.calcStockPreview()">
+                                    <input type="number" id="sc-packs" placeholder="จำนวนลัง" style="flex:1; padding:5px; text-align:center;" oninput="App.calcStockPreview()">
                                     <span>x</span>
-                                    <input type="number" id="sc-per-pack" placeholder="ชิ้น" style="flex:1; padding:5px; text-align:center;" oninput="App.calcStockPreview()">
+                                    <input type="number" id="sc-per-pack" value="${product ? (product.wholesaleQty || '') : ''}" placeholder="ชิ้น/ลัง" style="flex:1; padding:5px; text-align:center;" oninput="App.calcStockPreview()">
                                     <span>=</span>
                                     <div id="sc-total" style="font-weight:bold; color:var(--primary-color); width:50px; text-align:right;">0</div>
                                 </div>
                                 <div style="display:flex; gap:5px; margin-top:5px;">
-                                    <button type="button" class="primary-btn small" style="flex:1;" onclick="App.applyStockCalc(true)">+เพิ่ม</button>
-                                    <button type="button" class="secondary-btn small" style="flex:1;" onclick="App.applyStockCalc(false)">แทนที่</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Collapsible Wholesale Section -->
-                        <div style="margin-top:12px; border:1px solid #b8daff; border-radius:10px; overflow:hidden; background:#f5faff;">
-                            <button type="button" id="btn-toggle-p-wholesale" onclick="App.toggleProductWholesaleSection()" style="width:100%; display:flex; justify-content:space-between; align-items:center; background:#e3f2fd; border:none; padding:9px 12px; font-weight:bold; font-size:13px; color:#0d47a1; cursor:pointer;">
-                                <span style="display:flex; align-items:center; gap:6px;">
-                                    <span class="material-symbols-rounded" style="font-size:18px;">inventory_2</span>
-                                    📦 ขายยกลัง / ขายยกแพ็ค (ทางเลือก)
-                                </span>
-                                <span id="p-wholesale-chevron" class="material-symbols-rounded" style="font-size:18px; transition:transform 0.2s;">${(product && (product.wholesaleQty > 0 || product.wholesalePrice > 0)) ? 'expand_less' : 'expand_more'}</span>
-                            </button>
-                            <div id="p-wholesale-fields" style="display:${(product && (product.wholesaleQty > 0 || product.wholesalePrice > 0)) ? 'flex' : 'none'}; flex-wrap:wrap; gap:10px; padding:12px;">
-                                <div style="flex: 1 1 120px;">
-                                    <label style="font-size:12px; font-weight:bold; color:#333;">1 แพ็ค/ลัง มีกี่ชิ้น</label>
-                                    <input type="number" id="p-wholesale-qty" value="${product ? (product.wholesaleQty || '') : ''}" placeholder="เช่น 12" style="width:100%;">
-                                </div>
-                                <div style="flex: 1 1 120px;">
-                                    <label style="font-size:12px; font-weight:bold; color:#333;">ราคาขายยกแพ็ค/ลัง (บาท)</label>
-                                    <input type="number" step="0.5" id="p-wholesale-price" value="${product ? (product.wholesalePrice || '') : ''}" placeholder="เช่น 100" style="width:100%;">
-                                </div>
-                                <div style="flex: 1 1 100%;">
-                                    <label style="font-size:12px; font-weight:bold; color:#333;">บาร์โค้ดลัง/แพ็ค (สแกนได้)</label>
-                                    <input type="text" id="p-pack-barcode" value="${product ? (product.packBarcode || '') : ''}" placeholder="สแกนบาร์โค้ดลังที่นี่" style="width:100%;">
+                                    <button type="button" class="primary-btn small" style="flex:1;" onclick="App.applyStockCalc(true)">+เพิ่มเข้าสต็อก</button>
+                                    <button type="button" class="secondary-btn small" style="flex:1;" onclick="App.applyStockCalc(false)">แทนที่สต็อก</button>
                                 </div>
                             </div>
                         </div>
@@ -9033,7 +9027,7 @@ const App = {
         document.getElementById('modal-overlay').classList.add('hidden');
         document.querySelectorAll('.modal').forEach(m => {
             m.classList.add('hidden');
-            if (m.id !== 'security-modal' && m.id !== 'confirmation-modal' && m.id !== 'table-detail-modal') {
+            if (m.id !== 'security-modal' && m.id !== 'confirmation-modal' && m.id !== 'table-detail-modal' && m.id !== 'login-modal') {
                 m.innerHTML = '';
             }
         });
