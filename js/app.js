@@ -1060,7 +1060,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.74 (21/12/2026)', // Remove ฿ currency symbol across app to avoid confusion with digit 8
+    VERSION: '0.99.75 (21/12/2026)', // Hide trailing .00 on whole numbers in formatCurrency
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
