@@ -15,7 +15,16 @@ const App = {
         stockTab: 'all', // 'all', 'low', 'new', 'groups'
         stockBulkMode: false,
         selectedStockProductIds: [],
-        stockSort: { column: 'name', direction: 'asc' }, // New Sorting State
+        stockSort: (() => {
+            try {
+                const saved = JSON.parse(localStorage.getItem('pos_stock_sort_pref') || 'null');
+                if (saved && saved.column && saved.direction) return saved;
+            } catch (_) {}
+            return { column: 'name', direction: 'asc' };
+        })(),
+        stockAuditFilter: (() => {
+            try { return localStorage.getItem('pos_stock_audit_filter') || 'all'; } catch (_) { return 'all'; }
+        })(),
         salesReport: {
             startDate: new Date().toISOString().split('T')[0], // Default Today
             endDate: new Date().toISOString().split('T')[0]
@@ -1051,7 +1060,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.72 (21/12/2026)', // Fix modal Scan buttons, duplicate barcode popup, stock sort & long-press edit
+    VERSION: '0.99.73 (21/12/2026)', // Add stock audit filters (no cost / negative profit) & persist sort/filter prefs
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1870,27 +1879,43 @@ const App = {
                  </div>
             </div>
 
-            <!-- Tabs & Sort -->
-            <div class="filter-bar" style="margin-top:20px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <!-- Tabs -->
+            <div class="filter-bar" style="margin-top:20px;">
                 <button class="filter-btn ${App.state.stockTab === 'all' ? 'active' : ''}" onclick="App.setStockTab('all')">ทั้งหมด</button>
                 <button class="filter-btn ${App.state.stockTab === 'low' ? 'active' : ''}" onclick="App.setStockTab('low')">ใกล้หมด (Low)</button>
                 <button class="filter-btn ${App.state.stockTab === 'new' ? 'active' : ''}" onclick="App.setStockTab('new')">มาใหม่ (New)</button>
                 <button class="filter-btn ${App.state.stockTab === 'groups' ? 'active' : ''}" onclick="App.setStockTab('groups')" ${App.state.stockBulkMode ? 'disabled title="ออกจากโหมดจัดหมวดก่อน"' : ''}>แยกหมวดหมู่</button>
-                <select id="stock-sort-select" onchange="App.setStockSortSelect(this.value)" style="margin-left:auto; padding:8px 12px; border-radius:20px; border:1px solid #cbd5e1; background:#fff; font-size:13px; font-weight:600; color:#1e293b; max-width:100%;">
+            </div>
+
+            <!-- Audit Filter & Sort Controls (Clean 2-column bar, remembered automatically) -->
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center;">
+                ${(() => {
+                    const noCostCount = allProducts.filter(p => !(Number(p.cost) > 0)).length;
+                    const negProfitCount = allProducts.filter(p => Number(p.cost) > 0 && Number(p.cost) > Number(p.price)).length;
+                    const curAudit = App.state.stockAuditFilter || 'all';
+                    return `
+                        <select id="stock-audit-select" onchange="App.setStockAuditFilter(this.value)" style="flex:1 1 180px; padding:9px 12px; border-radius:10px; border:1px solid ${curAudit !== 'all' ? '#f59e0b' : '#cbd5e1'}; background:${curAudit !== 'all' ? '#fffbeb' : '#fff'}; font-size:13.5px; font-weight:600; color:#1e293b;">
+                            <option value="all" ${curAudit === 'all' ? 'selected' : ''}>🔍 เช็กข้อมูล: แสดงทั้งหมด</option>
+                            <option value="noCost" ${curAudit === 'noCost' ? 'selected' : ''}>⚠️ ยังไม่ใส่ต้นทุน / ทุน = 0 (${noCostCount})</option>
+                            <option value="negProfit" ${curAudit === 'negProfit' ? 'selected' : ''}>🚨 กำไรติดลบ / ทุน > ขาย (${negProfitCount})</option>
+                        </select>
+                    `;
+                })()}
+                <select id="stock-sort-select" onchange="App.setStockSortSelect(this.value)" style="flex:1 1 200px; padding:9px 12px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; font-size:13.5px; font-weight:600; color:#1e293b;">
                     ${(() => {
                         const cur = `${App.state.stockSort.column}:${App.state.stockSort.direction}`;
                         const opts = [
-                            ['name:asc', 'เรียง: ชื่อสินค้า (ก-ฮ)'],
-                            ['stock:desc', 'เรียง: สต็อก มาก ➔ น้อย'],
-                            ['stock:asc', 'เรียง: สต็อก น้อย ➔ มาก'],
-                            ['costValue:desc', 'เรียง: มูลค่าทุนรวม มาก ➔ น้อย'],
-                            ['costValue:asc', 'เรียง: มูลค่าทุนรวม น้อย ➔ มาก'],
-                            ['salesValue:desc', 'เรียง: มูลค่าขายรวม มาก ➔ น้อย'],
-                            ['salesValue:asc', 'เรียง: มูลค่าขายรวม น้อย ➔ มาก'],
-                            ['cost:desc', 'เรียง: ต้นทุน/ชิ้น สูง ➔ ต่ำ'],
-                            ['price:desc', 'เรียง: ราคาขาย สูง ➔ ต่ำ'],
-                            ['price:asc', 'เรียง: ราคาขาย ต่ำ ➔ สูง'],
-                            ['updatedAt:desc', 'เรียง: อัปเดตล่าสุด']
+                            ['name:asc', '↕ เรียง: ชื่อสินค้า (ก-ฮ)'],
+                            ['stock:desc', '↕ เรียง: สต็อก มาก ➔ น้อย'],
+                            ['stock:asc', '↕ เรียง: สต็อก น้อย ➔ มาก'],
+                            ['costValue:desc', '↕ เรียง: มูลค่าทุนรวม มาก ➔ น้อย'],
+                            ['costValue:asc', '↕ เรียง: มูลค่าทุนรวม น้อย ➔ มาก'],
+                            ['salesValue:desc', '↕ เรียง: มูลค่าขายรวม มาก ➔ น้อย'],
+                            ['salesValue:asc', '↕ เรียง: มูลค่าขายรวม น้อย ➔ มาก'],
+                            ['cost:desc', '↕ เรียง: ต้นทุน/ชิ้น สูง ➔ ต่ำ'],
+                            ['price:desc', '↕ เรียง: ราคาขาย สูง ➔ ต่ำ'],
+                            ['price:asc', '↕ เรียง: ราคาขาย ต่ำ ➔ สูง'],
+                            ['updatedAt:desc', '↕ เรียง: อัปเดตล่าสุด']
                         ];
                         return opts.map(([v, label]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${label}</option>`).join('');
                     })()}
@@ -1988,9 +2013,16 @@ const App = {
         await App.alert(`จัดหมวดหมู่เรียบร้อย ${changed} รายการ${syncNote}`);
     },
 
+    setStockAuditFilter: (val) => {
+        App.state.stockAuditFilter = val || 'all';
+        try { localStorage.setItem('pos_stock_audit_filter', App.state.stockAuditFilter); } catch (_) {}
+        App.renderView('stock');
+    },
+
     setStockSortSelect: (val) => {
         const [column, direction] = String(val || 'name:asc').split(':');
         App.state.stockSort = { column: column || 'name', direction: direction || 'asc' };
+        try { localStorage.setItem('pos_stock_sort_pref', JSON.stringify(App.state.stockSort)); } catch (_) {}
         App.renderView('stock');
     },
 
@@ -2044,6 +2076,13 @@ const App = {
                 products = products.slice().reverse().slice(0, 20); // Last 20 added
                 break;
             // 'all' and 'groups' use full list
+        }
+
+        // 1.5 Audit Filter
+        if (App.state.stockAuditFilter === 'noCost') {
+            products = products.filter(p => !(Number(p.cost) > 0));
+        } else if (App.state.stockAuditFilter === 'negProfit') {
+            products = products.filter(p => Number(p.cost) > 0 && Number(p.cost) > Number(p.price));
         }
 
         // 2. Sort
