@@ -12,9 +12,9 @@ const Utils = {
     formatCurrency: (amount) => {
         return new Intl.NumberFormat('th-TH', {
             style: 'decimal',
-            minimumFractionDigits: 2,
+            minimumFractionDigits: 0,
             maximumFractionDigits: 2
-        }).format(amount);
+        }).format(Number.isFinite(Number(amount)) ? Math.round(Number(amount) * 100) / 100 : 0);
     },
 
     // Get current DateTime for UI
