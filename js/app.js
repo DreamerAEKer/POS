@@ -369,7 +369,7 @@ const App = {
                         <div style="font-size:18px; font-weight:bold;">${App.escapeHtml(customer.name || 'ไม่ระบุชื่อ')}</div>
                         <div style="color:#555; margin-top:3px;">${App.escapeHtml(customer.phone || 'ไม่มีเบอร์โทร')}</div>
                         <div style="font-size:13px; color:#777; margin-top:5px;">${App.escapeHtml(customer.route || customer.alias || customer.address || '')}</div>
-                        <div style="display:flex; justify-content:space-between; margin-top:10px; font-size:13px;"><span>${history.length} ออเดอร์ · ซื้อแล้ว ฿${Utils.formatCurrency(spent)}</span><span style="color:${due ? '#d32f2f' : '#2e7d32'};">ค้าง ฿${Utils.formatCurrency(due)}</span></div>
+                        <div style="display:flex; justify-content:space-between; margin-top:10px; font-size:13px;"><span>${history.length} ออเดอร์ · ซื้อแล้ว ${Utils.formatCurrency(spent)}</span><span style="color:${due ? '#d32f2f' : '#2e7d32'};">ค้าง ${Utils.formatCurrency(due)}</span></div>
                     </button>`;
                 }).join('') || '<div style="padding:30px; text-align:center; color:#888;">ยังไม่พบข้อมูลลูกค้า</div>'}
             </div>`;
@@ -418,7 +418,7 @@ const App = {
         const modal = document.getElementById('price-check-modal');
         modal.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:start;gap:8px;"><div><h3 style="margin:0;">${App.escapeHtml(customer.name)}</h3><div>${App.escapeHtml(customer.phone || '')}</div></div><button class="icon-btn" onclick="App.closeModals()"><span class="material-symbols-rounded">close</span></button></div>
             <button class="secondary-btn" onclick="App.openCustomerEditor('${App.escapeHtml(customer.id)}')" style="margin:12px 0;">แก้ไขข้อมูลลูกค้า</button>
-            <div style="max-height:55vh;overflow:auto;">${orders.map(order => `<div style="border-top:1px solid #eee;padding:10px 0;"><b>${App.escapeHtml(order.orderType || 'order')} · ฿${Utils.formatCurrency(order.total || 0)}</b><div style="font-size:13px;color:#666;">${new Date(order.createdAt || order.updatedAt).toLocaleString('th-TH')} · งาน: ${App.escapeHtml(order.fulfillmentStatus || '-')} · ชำระ: ${App.escapeHtml(order.paymentStatus || '-')} ${order.paymentMethod ? '· ' + App.escapeHtml(order.paymentMethod) : ''}</div></div>`).join('') || '<p style="color:#888;">ยังไม่มีประวัติออเดอร์ที่ผูกกับลูกค้ารายนี้</p>'}</div>`;
+            <div style="max-height:55vh;overflow:auto;">${orders.map(order => `<div style="border-top:1px solid #eee;padding:10px 0;"><b>${App.escapeHtml(order.orderType || 'order')} · ${Utils.formatCurrency(order.total || 0)}</b><div style="font-size:13px;color:#666;">${new Date(order.createdAt || order.updatedAt).toLocaleString('th-TH')} · งาน: ${App.escapeHtml(order.fulfillmentStatus || '-')} · ชำระ: ${App.escapeHtml(order.paymentStatus || '-')} ${order.paymentMethod ? '· ' + App.escapeHtml(order.paymentMethod) : ''}</div></div>`).join('') || '<p style="color:#888;">ยังไม่มีประวัติออเดอร์ที่ผูกกับลูกค้ารายนี้</p>'}</div>`;
         document.getElementById('modal-overlay').classList.remove('hidden');
         modal.classList.remove('hidden');
     },
@@ -468,7 +468,7 @@ const App = {
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:15px; margin-bottom:20px;">
                 <div style="background:var(--primary-color); color:white; padding:20px; border-radius:12px; box-shadow:var(--shadow-md);">
                     <div style="font-size:14px; opacity:0.9;">ยอดขายรวม</div>
-                    <div style="font-size:28px; font-weight:bold;">฿${Utils.formatCurrency(totalRevenue)}</div>
+                    <div style="font-size:28px; font-weight:bold;">${Utils.formatCurrency(totalRevenue)}</div>
                 </div>
                 <div style="background:white; padding:20px; border-radius:12px; box-shadow:var(--shadow-sm);">
                     <div style="font-size:14px; color:#666;">จำนวนบิล</div>
@@ -476,7 +476,7 @@ const App = {
                 </div>
                 <div onclick="${maxProfitBillId ? `App.showBillDetailByID('${maxProfitBillId}')` : ''}" style="background:white; padding:20px; border-radius:12px; box-shadow:var(--shadow-sm); cursor:${maxProfitBillId ? 'pointer' : 'default'};">
                     <div style="font-size:14px; color:#666;">กำไรสูงสุด/บิล</div>
-                    <div style="font-size:28px; font-weight:bold; color:var(--success-color);">฿${Utils.formatCurrency(maxProfitBill)}</div>
+                    <div style="font-size:28px; font-weight:bold; color:var(--success-color);">${Utils.formatCurrency(maxProfitBill)}</div>
                 </div>
             </div>
 
@@ -779,7 +779,7 @@ const App = {
                                 <div style="font-size:12px; color:#999;">${sale.items[0].name} ${sale.items.length > 1 ? `และอีก ${sale.items.length - 1} รายการ` : ''}</div>
                             </td>
                             <td style="padding:15px; text-align:right; font-weight:bold; color:var(--primary-color);">
-                                ฿${Utils.formatCurrency(sale.total)}
+                                ${Utils.formatCurrency(sale.total)}
                             </td>
                             <td style="padding:15px; text-align:center; color:#ccc;">
                                 <span class="material-symbols-rounded">chevron_right</span>
@@ -826,7 +826,7 @@ const App = {
                             <div style="width:100%; background:#f0f0f0; height:8px; border-radius:4px; overflow:hidden;">
                                 <div style="width:${(p.qty / maxQty) * 100}%; background:var(--primary-color); height:100%;"></div>
                             </div>
-                            <div style="text-align:right; font-size:12px; color:#999; margin-top:2px;">฿${Utils.formatCurrency(p.total)}</div>
+                            <div style="text-align:right; font-size:12px; color:#999; margin-top:2px;">${Utils.formatCurrency(p.total)}</div>
                         </div>
                     </div>
                 `).join('')}
@@ -870,7 +870,7 @@ const App = {
                         <div style="flex:1;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
                                 <span style="font-weight:bold; font-size:14px;">${p.name}</span>
-                                <span style="font-size:14px; color:var(--success-color);">+฿${Utils.formatCurrency(p.profit)}</span>
+                                <span style="font-size:14px; color:var(--success-color);">+${Utils.formatCurrency(p.profit)}</span>
                             </div>
                             <div style="width:100%; background:#f0f0f0; height:8px; border-radius:4px; overflow:hidden;">
                                 <div style="width:${Math.max(0, (p.profit / maxProfit) * 100)}%; background:var(--success-color); height:100%;"></div>
@@ -924,7 +924,7 @@ const App = {
                         <div class="chart-bar-container">
                             <div class="chart-bar-fill" style="width:${Math.max(0, (g.total / totalProfit) * 100)}%; background:var(--success-color);"></div>
                         </div>
-                        <div class="chart-value" style="color:var(--success-color);">+฿${Utils.formatCurrency(g.total)}</div>
+                        <div class="chart-value" style="color:var(--success-color);">+${Utils.formatCurrency(g.total)}</div>
                     </div>
                 `).join('')}
             </div>
@@ -965,7 +965,7 @@ const App = {
                         <div class="chart-bar-container">
                             <div class="chart-bar-fill" style="width:${(g.total / totalSales) * 100}%;"></div>
                         </div>
-                        <div class="chart-value">฿${Utils.formatCurrency(g.total)}</div>
+                        <div class="chart-value">${Utils.formatCurrency(g.total)}</div>
                     </div>
                 `).join('')}
             </div>
@@ -1005,7 +1005,7 @@ const App = {
             
             <div style="display:flex; justify-content:space-between; margin-top:15px; font-weight:bold; font-size:18px;">
                 <span>รวมทั้งสิ้น</span>
-                <span>฿${Utils.formatCurrency(sale.total)}</span>
+                <span>${Utils.formatCurrency(sale.total)}</span>
             </div>
 
             <div style="display:flex; gap:10px; margin-top:20px;">
@@ -1060,7 +1060,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.73 (21/12/2026)', // Add stock audit filters (no cost / negative profit) & persist sort/filter prefs
+    VERSION: '0.99.74 (21/12/2026)', // Remove ฿ currency symbol across app to avoid confusion with digit 8
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1813,7 +1813,7 @@ const App = {
                 </div>
                 <div class="p-info">
                     <div class="p-name">${Utils.escapeHTML(p.name)}</div>
-                    <div class="p-price">฿${Utils.formatCurrency(p.price)}</div>
+                    <div class="p-price">${Utils.formatCurrency(p.price)}</div>
                     <div class="p-stock">${displayStock} ${p.unitLabel || 'ชิ้น'}</div>
                     ${p.unitsPerBox > 1 ? `
                     <div style="font-size:10px; color:#888; text-align:center; margin-top:2px;">
@@ -1871,11 +1871,11 @@ const App = {
                  </div>
                  <div style="background:white; padding:15px; border-radius:8px; box-shadow:var(--shadow-sm);">
                     <div style="font-size:12px; color:#666;">ทุนรวม (Cost)</div>
-                    <div style="font-weight:bold; font-size:18px; color:var(--neutral-900);">฿${Utils.formatCurrency(totalCostValue)}</div>
+                    <div style="font-weight:bold; font-size:18px; color:var(--neutral-900);">${Utils.formatCurrency(totalCostValue)}</div>
                  </div>
                  <div style="background:white; padding:15px; border-radius:8px; box-shadow:var(--shadow-sm); border:1px solid var(--primary-color);">
                     <div style="font-size:12px; color:var(--primary-color);">มูลค่าขาย (Sales)</div>
-                    <div style="font-weight:bold; font-size:18px; color:var(--primary-color);">฿${Utils.formatCurrency(totalSalesValue)}</div>
+                    <div style="font-weight:bold; font-size:18px; color:var(--primary-color);">${Utils.formatCurrency(totalSalesValue)}</div>
                  </div>
             </div>
 
@@ -2141,8 +2141,8 @@ const App = {
                     <strong>${Utils.escapeHTML(p.name)}</strong>
                     <small>${p.hasBarcode === false ? `ไม่มีบาร์โค้ด · ${Utils.escapeHTML(p.internalCode || p.barcode)}` : Utils.escapeHTML(p.barcode)}</small>
                     <div class="stock-mobile-facts">
-                        <span><b>ขาย</b> ฿${Utils.formatCurrency(p.price)}</span>
-                        <span><b>ทุน</b> ฿${Utils.formatCurrency(p.cost || 0)}</span>
+                        <span><b>ขาย</b> ${Utils.formatCurrency(p.price)}</span>
+                        <span><b>ทุน</b> ${Utils.formatCurrency(p.cost || 0)}</span>
                         <span class="${p.stock <= 5 ? 'stock-mobile-low' : ''}"><b>เหลือ</b> ${p.stock} ${Utils.escapeHTML(p.unitLabel || 'ชิ้น')}</span>
                     </div>
                     ${p.unitsPerBox > 1 ? `<small>${App.formatStockBreakdown(p)}</small>` : ''}
@@ -2444,7 +2444,7 @@ const App = {
                 <div class="product-card">
                     ${imgHtml}
                     <div class="product-name">${p.name}</div>
-                    <div class="product-price">฿${Number(p.price).toFixed(2)}</div>
+                    <div class="product-price">${Number(p.price).toFixed(2)}</div>
                     <div class="product-barcode">${p.barcode || '-'}</div>
                 </div>
             `;
@@ -3129,7 +3129,7 @@ const App = {
                                         <tr style="border-bottom:1px solid #eee; ${i === 0 ? 'background:#ecfdf5;' : ''}">
                                             <td style="padding:5px;">${s ? s.name : '-'} ${i === 0 ? '⭐' : ''}</td>
                                             <td style="padding:5px; text-align:right; font-weight:bold; color:${i === 0 ? 'var(--success-color)' : 'inherit'};">
-                                                ฿${Utils.formatCurrency(p.cost)}
+                                                ${Utils.formatCurrency(p.cost)}
                                             </td>
                                             <td style="padding:5px; text-align:right; color:#666;">
                                                 ${p.buyUnit === 'piece' ? 'ชิ้น' : (p.buyUnit === 'pack' ? 'แพ็ค' : 'ลัง') + ` (${p.packSize})`}
@@ -3319,7 +3319,7 @@ const App = {
                     ${dupCode ? `<div style="font-family:monospace; font-size:13px; color:#b91c1c; background:#fef2f2; padding:4px 10px; border-radius:6px; display:inline-block; margin-bottom:10px;">${Utils.escapeHTML(dupCode)}</div>` : ''}
                     <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:12px; border-radius:8px; margin-bottom:14px; text-align:left; font-size:14px; line-height:1.6;">
                         <div><strong>สินค้า:</strong> ${Utils.escapeHTML(existingProduct.name)}</div>
-                        <div><strong>ราคาขาย:</strong> ฿${Utils.formatCurrency(existingProduct.price)}</div>
+                        <div><strong>ราคาขาย:</strong> ${Utils.formatCurrency(existingProduct.price)}</div>
                         <div><strong>สต็อกคงเหลือ:</strong> ${existingProduct.stock} ${Utils.escapeHTML(existingProduct.unitLabel || 'ชิ้น')}</div>
                     </div>
                     <p style="margin:0 0 14px; font-size:14px; color:#475569;">ต้องการไปแก้ไขข้อมูลสินค้าที่ใช้บาร์โค้ดนี้เลยหรือไม่?</p>
@@ -3729,7 +3729,7 @@ const App = {
                         </div>
                         <div style="padding:10px;">
                             <div style="font-weight:bold; font-size:14px;">${p.name}</div>
-                            <div style="color:var(--primary-color);">฿${Utils.formatCurrency(p.price)}</div>
+                            <div style="color:var(--primary-color);">${Utils.formatCurrency(p.price)}</div>
                             <div style="font-size:12px; color:#666;">เหลือ ${p.stock}</div>
                         </div>
                     </div>
@@ -3812,7 +3812,7 @@ const App = {
                     <button type="button" class="quick-search-item" onclick="App.selectQuickSearchProduct('${p.id}')">
                         <span class="quick-search-thumb">${p.image ? `<img src="${p.image}" alt="">` : '<span class="material-symbols-rounded">inventory_2</span>'}</span>
                         <span class="quick-search-copy"><strong>${Utils.escapeHTML(p.name)}</strong><small>${Utils.escapeHTML(p.group || 'สินค้า')} · เหลือ ${Number(p.stock) || 0}</small></span>
-                        <strong class="quick-search-price">฿${Utils.formatCurrency(p.price)}</strong>
+                        <strong class="quick-search-price">${Utils.formatCurrency(p.price)}</strong>
                     </button>
                 `).join('')}</div>
         `;
@@ -4689,7 +4689,7 @@ const App = {
                 <div class="camera-scan-result-name">${Utils.escapeHTML(product.name)}</div>
                 <div class="camera-scan-result-code">${Utils.escapeHTML(barcode)}</div>
                 <div class="camera-scan-result-facts">
-                    <strong>฿${Utils.formatCurrency(product.price)}</strong>
+                    <strong>${Utils.formatCurrency(product.price)}</strong>
                     ${addedToCart ? `<span>ในบิล ${cartQty} ชิ้น</span>` : ''}
                     <span class="${projectedStock < 0 ? 'danger' : ''}">
                         ${addedToCart ? 'เหลือหลังบิล' : 'คงเหลือ'} ${addedToCart ? projectedStock : stock} ${product.unitLabel || 'ชิ้น'}
@@ -4804,7 +4804,7 @@ const App = {
                 App.setCameraScannerStatus(
                     addedQty > 0
                         ? `เพิ่ม ${product.name} ลงบิลแล้ว • ในบิล ${App.state.cart.find(item => item.id === product.id)?.qty || 0} ชิ้น`
-                        : `พบ ${product.name} • ฿${Utils.formatCurrency(product.price)}`,
+                        : `พบ ${product.name} • ${Utils.formatCurrency(product.price)}`,
                     'ok'
                 );
                 App.playScanFeedback(true);
@@ -5300,7 +5300,7 @@ const App = {
         const comp = App.calcPriceComparison(product);
         const wholesalePill = (comp && comp.hasWholesale && comp.isCheaper)
             ? `<div style="font-size: clamp(13px, 3.4vw, 16px); color: #bbf7d0; background: rgba(5,150,105,0.3); border: 1px solid #10b981; padding: 4px 12px; border-radius: 16px; display: inline-block; font-weight: bold; margin-bottom: 6px;">
-                💡 ยกแพ็ค (${comp.wholesaleQty} ${comp.unitLabel}) ฿${Utils.formatCurrency(comp.wholesalePrice)} • ประหยัด ฿${Utils.formatCurrency(comp.savingTotal)}
+                💡 ยกแพ็ค (${comp.wholesaleQty} ${comp.unitLabel}) ${Utils.formatCurrency(comp.wholesalePrice)} • ประหยัด ${Utils.formatCurrency(comp.savingTotal)}
                </div>`
             : '';
 
@@ -5313,7 +5313,7 @@ const App = {
             ${imageHtml}
             <div style="font-size: clamp(20px, 5vw, 26px); font-weight: bold; margin-bottom: 6px; color: #fff; line-height: 1.25;">${Utils.escapeHTML(product.name)}</div>
             <div style="font-size: clamp(64px, 17vw, 92px); font-weight: 900; color: #4caf50; margin-bottom: 8px; line-height: 1; text-shadow: 0 4px 20px rgba(76,175,80,0.5);">
-                ฿${Utils.formatCurrency(product.price)}
+                ${Utils.formatCurrency(product.price)}
             </div>
             ${wholesalePill}
             ${product.location ? `
@@ -5386,11 +5386,11 @@ const App = {
                 <div class="price-comparison-box ${comp.isCheaper ? 'saving' : ''}">
                     <div class="comparison-header">
                         <span class="material-symbols-rounded">${comp.isCheaper ? 'savings' : 'inventory_2'}</span>
-                        <strong>ซื้อยกแพ็ค/ลัง (${comp.wholesaleQty} ${comp.unitLabel}) ฿${Utils.formatCurrency(comp.wholesalePrice)}</strong>
+                        <strong>ซื้อยกแพ็ค/ลัง (${comp.wholesaleQty} ${comp.unitLabel}) ${Utils.formatCurrency(comp.wholesalePrice)}</strong>
                     </div>
                     <div class="comparison-body">
-                        <span>เฉลี่ยชิ้นละ <strong>฿${Utils.formatCurrency(comp.avgPricePerUnit)}</strong> / ${comp.unitLabel}</span>
-                        ${comp.isCheaper ? `<div class="saving-badge">🎉 ประหยัด ฿${Utils.formatCurrency(comp.savingTotal)} (ลดลง ฿${Utils.formatCurrency(comp.savingPerUnit)}/${comp.unitLabel})</div>` : ''}
+                        <span>เฉลี่ยชิ้นละ <strong>${Utils.formatCurrency(comp.avgPricePerUnit)}</strong> / ${comp.unitLabel}</span>
+                        ${comp.isCheaper ? `<div class="saving-badge">🎉 ประหยัด ${Utils.formatCurrency(comp.savingTotal)} (ลดลง ${Utils.formatCurrency(comp.savingPerUnit)}/${comp.unitLabel})</div>` : ''}
                     </div>
                 </div>
             `;
@@ -5538,7 +5538,7 @@ const App = {
                     <!-- Unit Price -->
                     <div style="font-size:13px; color:#666; line-height:1.2;">
                         @${Utils.formatCurrency(item.price)}
-                        ${item.wholesaleQty > 0 && item.wholesalePrice > 0 ? `<div style="font-size:11px;color:var(--primary-color);">(${item.wholesaleQty}ชิ้น=${item.wholesalePrice}฿)</div>` : ''}
+                        ${item.wholesaleQty > 0 && item.wholesalePrice > 0 ? `<div style="font-size:11px;color:var(--primary-color);">(${item.wholesaleQty}ชิ้น=${item.wholesalePrice})</div>` : ''}
                     </div>
 
                     <!-- Qty Controls -->
@@ -5550,7 +5550,7 @@ const App = {
 
                     <!-- Line Total -->
                     <div style="font-weight:bold; font-size:16px; color:var(--primary-color); text-align:right; min-width:60px;">
-                        ฿${Utils.formatCurrency(App.calcItemTotal(item))}
+                        ${Utils.formatCurrency(App.calcItemTotal(item))}
                     </div>
                 </div>
             </div>
@@ -5738,7 +5738,7 @@ const App = {
         mobileCartButton?.classList.toggle('has-items', count > 0);
         if (badge) badge.textContent = count;
         if (badgeTotal) {
-            badgeTotal.textContent = `฿${Utils.formatCurrency(total)}`;
+            badgeTotal.textContent = `${Utils.formatCurrency(total)}`;
             if (count > 0) {
                 badgeTotal.style.display = 'inline';
                 mobileCartButton.style.borderRadius = '30px';
@@ -6384,7 +6384,7 @@ const App = {
                 </button>
             </div>
             <div style="text-align:center; font-size:clamp(30px, 7.5vw, 40px); font-weight:900; color:var(--primary-color); margin:2px 0 6px; line-height:1;">
-                ฿${Utils.formatCurrency(total)}
+                ${Utils.formatCurrency(total)}
             </div>
             <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
                 <label for="pay-method" style="font-weight:bold; font-size:14px; white-space:nowrap; color:#444;">วิธีชำระ:</label>
@@ -6776,7 +6776,7 @@ const App = {
                                 </div>
                                 ${miniTallyPreview ? `<div style="font-size: 11px; color:#5c4b37; background:#fffdf5; border:1px dashed #d4c5a9; border-radius:6px; padding:3px 6px; margin-bottom:5px; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📝 ${miniTallyPreview}</div>` : ''}
                                 <div style="font-size: 13px; margin-bottom: 5px; color:#555;">${itemCount} รายการ</div>
-                                <div style="font-size: 16px; font-weight: bold; color: var(--danger-color);">฿${Utils.formatCurrency(billTotal)}</div>
+                                <div style="font-size: 16px; font-weight: bold; color: var(--danger-color);">${Utils.formatCurrency(billTotal)}</div>
                                 <div style="margin-top: 5px; display: flex; justify-content: center;" onclick="event.stopPropagation()">
                                     <button class="icon-btn small" onclick="App.editTableName(${table.id}, '${Utils.escapeHTML(activeBill.note || '')}')" title="เปลี่ยนชื่อลูกค้า" style="padding:2px;">
                                         <span class="material-symbols-rounded" style="font-size: 16px;">edit</span>
@@ -6881,7 +6881,7 @@ const App = {
                         </div>
 
                         <div style="font-size:15px; font-weight:800; color:#b45309; margin-bottom:4px;">
-                            ${(bill.items || []).length} รายการ — ยอดรวม ฿${Utils.formatCurrency(billTotal)}
+                            ${(bill.items || []).length} รายการ — ยอดรวม ${Utils.formatCurrency(billTotal)}
                         </div>
 
                         ${bill.deliveryDetails && bill.deliveryDetails.address ? `<div style="font-size:13px; color:#334155; margin-bottom:4px; white-space:pre-wrap;"><span class="material-symbols-rounded" style="font-size:15px; vertical-align:middle; color:#ea580c;">location_on</span> ${Utils.escapeHTML(bill.deliveryDetails.address)}</div>` : ''}
@@ -7185,7 +7185,7 @@ const App = {
 
         const itemsLines = (bill.items || []).map((it, idx) => {
             const expr = App.formatTableTallyExpression(it);
-            return `${idx + 1}. ${it.name} (${expr}) = ฿${Utils.formatCurrency(App.calcItemTotal(it))}`;
+            return `${idx + 1}. ${it.name} (${expr}) = ${Utils.formatCurrency(App.calcItemTotal(it))}`;
         }).join('\n');
         const total = (bill.items || []).reduce((s, i) => s + App.calcItemTotal(i), 0);
 
@@ -7198,7 +7198,7 @@ const App = {
             if (bill.deliveryDetails.map) text += `\n🗺️ แผนที่: ${bill.deliveryDetails.map}`;
         }
         if (itemsLines) {
-            text += `\n\n📋 รายการสินค้า:\n${itemsLines}\n💰 ยอดรวมสุทธิ: ฿${Utils.formatCurrency(total)}`;
+            text += `\n\n📋 รายการสินค้า:\n${itemsLines}\n💰 ยอดรวมสุทธิ: ${Utils.formatCurrency(total)}`;
         }
 
         if (navigator.share) {
@@ -7223,7 +7223,7 @@ const App = {
             dateStyle: 'short', timeStyle: 'short'
         }) : 'ไม่ระบุเวลา';
         const confirmed = await App.confirm(
-            `ยืนยันยกเลิกออเดอร์ส่ง\nลูกค้า: ${bill.note || 'ไม่ระบุชื่อ'}\nนัด: ${scheduled}\nยอดรวม ฿${Utils.formatCurrency(total)}\n\nออเดอร์จะย้ายไปถังขยะและสามารถกู้คืนได้`,
+            `ยืนยันยกเลิกออเดอร์ส่ง\nลูกค้า: ${bill.note || 'ไม่ระบุชื่อ'}\nนัด: ${scheduled}\nยอดรวม ${Utils.formatCurrency(total)}\n\nออเดอร์จะย้ายไปถังขยะและสามารถกู้คืนได้`,
             'ยกเลิกออเดอร์ส่ง'
         );
         if (!confirmed) return;
@@ -7826,7 +7826,7 @@ const App = {
                     ${activeQty > 0 ? `<span class="key-count-badge">×${activeQty}</span>` : ''}
                     <span class="key-emoji">${emoji}</span>
                     <span class="key-title">${Utils.escapeHTML(p.name)}</span>
-                    <span class="key-price">฿${Utils.formatCurrency(p.price)}</span>
+                    <span class="key-price">${Utils.formatCurrency(p.price)}</span>
                 </button>
             `;
         }).join('');
@@ -8025,7 +8025,7 @@ const App = {
                         <div class="tally-item-title">
                             ${idx + 1}. ${Utils.escapeHTML(item.name)}
                             <button type="button" onclick="App.updateTableItemPrice('${table.id}', ${idx})" style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer; text-decoration:underline; padding:0 4px; min-height:auto;" title="แตะเพื่อแก้ราคาต่อหน่วย">
-                                (@฿${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})
+                                (@${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})
                             </button>
                         </div>
                         <button type="button" class="tally-expr-btn" onclick="App.toggleTableRowTimeLog('${table.id}', ${idx})" title="แตะเพื่อดูประวัติเวลาที่สั่งเพิ่มและเวลาที่ลบ">
@@ -8044,7 +8044,7 @@ const App = {
                         <button type="button" class="tally-calc-btn ${isCalcShown ? 'calculated' : ''}" onclick="App.toggleTableRowCalculation('${table.id}', ${idx})">
                             <span class="material-symbols-rounded" style="font-size:17px;">calculate</span>
                             ${isCalcShown
-                                ? `รวม ${item.qty} ${Utils.escapeHTML(unitLabel)} = ฿${Utils.formatCurrency(lineTotal)}`
+                                ? `รวม ${item.qty} ${Utils.escapeHTML(unitLabel)} = ${Utils.formatCurrency(lineTotal)}`
                                 : 'คำนวณแถว'}
                         </button>
                     </div>
@@ -8155,7 +8155,7 @@ const App = {
                         <input id="tp-custom-name" type="text" placeholder="เขียนชื่อ เช่น เหล้า/น้ำแข็ง" style="padding:6px 8px; font-size:12.5px; border:1px solid #475569; background:#fff; color:#0f172a; border-radius:8px; width:100%; box-sizing:border-box; min-height:36px;">
                         <input id="tp-custom-qty" type="number" min="1" value="1" placeholder="จำนวน" style="padding:6px 4px; font-size:12.5px; border:1px solid #475569; background:#fff; color:#0f172a; border-radius:8px; width:100%; box-sizing:border-box; text-align:center; min-height:36px;">
                         <input id="tp-custom-unit" type="text" placeholder="กลม/ขวด" style="padding:6px 6px; font-size:12.5px; border:1px solid #475569; background:#fff; color:#0f172a; border-radius:8px; width:100%; box-sizing:border-box; min-height:36px;">
-                        <input id="tp-custom-price" type="number" min="0" step="1" placeholder="ราคา ฿" style="padding:6px 6px; font-size:12.5px; border:1px solid #475569; background:#fff; color:#0f172a; border-radius:8px; width:100%; box-sizing:border-box; min-height:36px;">
+                        <input id="tp-custom-price" type="number" min="0" step="1" placeholder="ราคา " style="padding:6px 6px; font-size:12.5px; border:1px solid #475569; background:#fff; color:#0f172a; border-radius:8px; width:100%; box-sizing:border-box; min-height:36px;">
                         <button type="button" class="primary-btn" onclick="App.addCustomHandwrittenItemToTable('${table.id}', false)" style="padding:6px 9px; font-size:12.5px; white-space:nowrap; min-height:36px;">+ จด</button>
                         <button type="button" onclick="App.addCustomHandwrittenItemToTable('${table.id}', true)" style="padding:6px 7px; font-size:11.5px; font-weight:800; background:#f59e0b; color:#0f172a; border-radius:8px; white-space:nowrap; min-height:36px;" title="จดลงบิลและสร้างเป็นปุ่มคีย์ด่วนถาวร">+ปุ่มคีย์</button>
                     </div>
@@ -8183,7 +8183,7 @@ const App = {
                         <div style="font-size:18px; font-weight:900; color:#78350f;">${isDelivery ? 'ยอดรวมออเดอร์ส่งนี้' : 'ยอดรวมโต๊ะนี้'}</div>
                     </div>
                     <div style="font-size:30px; font-weight:900; color:#b45309;">
-                        ฿${Utils.formatCurrency(billTotal)}
+                        ${Utils.formatCurrency(billTotal)}
                     </div>
                 </div>
 
@@ -8270,11 +8270,11 @@ const App = {
                                 <div style="border-bottom:1px dotted #e2e8f0; padding-bottom:6px;">
                                     <div style="display:flex; justify-content:space-between; font-weight:800; font-size:15px;">
                                         <span>${idx + 1}. ${Utils.escapeHTML(item.name)}</span>
-                                        <span>฿${Utils.formatCurrency(lineTotal)}</span>
+                                        <span>${Utils.formatCurrency(lineTotal)}</span>
                                     </div>
                                     <div style="display:flex; justify-content:space-between; font-size:13px; color:#475569; margin-top:2px;">
                                         <span>รอยจด: <strong>${Utils.escapeHTML(expr)}</strong></span>
-                                        <span>รวม ${item.qty} ${Utils.escapeHTML(unitLabel)} × ฿${Utils.formatCurrency(item.price)}</span>
+                                        <span>รวม ${item.qty} ${Utils.escapeHTML(unitLabel)} × ${Utils.formatCurrency(item.price)}</span>
                                     </div>
                                 </div>
                             `;
@@ -8283,7 +8283,7 @@ const App = {
 
                     <div style="border-top:2px solid #0f172a; padding-top:10px; display:flex; justify-content:space-between; align-items:center; font-size:22px; font-weight:900;">
                         <span>ยอดรวมสุทธิ</span>
-                        <span style="color:#15803d;">฿${Utils.formatCurrency(billTotal)}</span>
+                        <span style="color:#15803d;">${Utils.formatCurrency(billTotal)}</span>
                     </div>
 
                     ${settings.qrCode ? `
@@ -8419,7 +8419,7 @@ const App = {
             ctx.textAlign = 'right';
             ctx.fillStyle = '#0f172a';
             ctx.font = 'bold 22px sans-serif';
-            ctx.fillText(`฿${Utils.formatCurrency(lineTotal)}`, width - 34, y);
+            ctx.fillText(`${Utils.formatCurrency(lineTotal)}`, width - 34, y);
 
             ctx.textAlign = 'left';
             ctx.fillStyle = '#b45309';
@@ -8429,7 +8429,7 @@ const App = {
             ctx.textAlign = 'right';
             ctx.fillStyle = '#475569';
             ctx.font = '18px sans-serif';
-            ctx.fillText(`รวม ${item.qty} ${unitLabel} × ฿${Utils.formatCurrency(item.price)}`, width - 34, y + 28);
+            ctx.fillText(`รวม ${item.qty} ${unitLabel} × ${Utils.formatCurrency(item.price)}`, width - 34, y + 28);
 
             y += rowHeight;
         });
@@ -8449,7 +8449,7 @@ const App = {
         ctx.textAlign = 'right';
         ctx.fillStyle = '#15803d';
         ctx.font = 'bold 32px sans-serif';
-        ctx.fillText(`฿${Utils.formatCurrency(billTotal)}`, width - 34, y + 28);
+        ctx.fillText(`${Utils.formatCurrency(billTotal)}`, width - 34, y + 28);
 
         canvas.toBlob(async (blob) => {
             if (!blob) return;
@@ -8459,7 +8459,7 @@ const App = {
                 try {
                     await navigator.share({
                         title: `บิล ${tableTitle}`,
-                        text: `สรุปยอด ${tableTitle}: ฿${Utils.formatCurrency(billTotal)}`,
+                        text: `สรุปยอด ${tableTitle}: ${Utils.formatCurrency(billTotal)}`,
                         files: [file]
                     });
                     return;
@@ -8531,7 +8531,7 @@ const App = {
         const bill = DB.getParkedCarts().find(item => String(item.id) === String(table.billId));
         const total = (bill?.items || []).reduce((sum, item) => sum + App.calcItemTotal(item), 0);
         const confirmed = await App.confirm(
-            `ยืนยันยกเลิกบิล ${table.name}\n${bill?.note ? `ลูกค้า: ${bill.note}\n` : ''}ยอดรวม ฿${Utils.formatCurrency(total)}\n\nบิลจะออกจากโต๊ะและย้ายไปถังขยะเพื่อให้กู้คืนได้`,
+            `ยืนยันยกเลิกบิล ${table.name}\n${bill?.note ? `ลูกค้า: ${bill.note}\n` : ''}ยอดรวม ${Utils.formatCurrency(total)}\n\nบิลจะออกจากโต๊ะและย้ายไปถังขยะเพื่อให้กู้คืนได้`,
             'ยกเลิกบิลโต๊ะ'
         );
         if (!confirmed) return;
@@ -8674,7 +8674,7 @@ const App = {
                             <div style="font-size:11.5px; color:#64748b; margin-top:2px;">📅 วันที่ ${dateBadge} • เลขบิล #${Utils.escapeHTML(rec.id)}</div>
                         </div>
                         <div style="text-align:right;">
-                            <div style="font-size:20px; font-weight:900; color:#b45309;">฿${Utils.formatCurrency(rec.total)}</div>
+                            <div style="font-size:20px; font-weight:900; color:#b45309;">${Utils.formatCurrency(rec.total)}</div>
                             <div style="font-size:11px; color:#64748b;">${(rec.items || []).length} รายการ</div>
                         </div>
                     </div>
@@ -8845,8 +8845,8 @@ const App = {
                         return `
                             <div class="tally-row">
                                 <div class="tally-main-line">
-                                    <div class="tally-item-title">${idx + 1}. ${Utils.escapeHTML(item.name)} (@฿${Utils.formatCurrency(item.price)})</div>
-                                    <div class="tally-expr-btn" style="cursor:default;">${Utils.escapeHTML(expr)} = ${item.qty} ${Utils.escapeHTML(unitLabel)} (฿${Utils.formatCurrency(lineTotal)})</div>
+                                    <div class="tally-item-title">${idx + 1}. ${Utils.escapeHTML(item.name)} (@${Utils.formatCurrency(item.price)})</div>
+                                    <div class="tally-expr-btn" style="cursor:default;">${Utils.escapeHTML(expr)} = ${item.qty} ${Utils.escapeHTML(unitLabel)} (${Utils.formatCurrency(lineTotal)})</div>
                                 </div>
                                 <div style="margin-top:6px; font-size:12px; color:#475569; display:flex; flex-wrap:wrap; gap:6px;">
                                     ${item.additions.map((a, aIdx) => {
@@ -8864,7 +8864,7 @@ const App = {
 
                 <div style="background:#fef3c7; border:2px solid #f59e0b; border-radius:12px; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
                     <strong style="font-size:18px; color:#78350f;">ยอดรวมสุทธิ</strong>
-                    <strong style="font-size:26px; color:#b45309;">฿${Utils.formatCurrency(rec.total)}</strong>
+                    <strong style="font-size:26px; color:#b45309;">${Utils.formatCurrency(rec.total)}</strong>
                 </div>
 
                 <div style="display:flex; gap:10px;">
@@ -9024,7 +9024,7 @@ const App = {
                 <div class="scanner-price-name">${Utils.escapeHTML(product.name)}</div>
                 <div class="scanner-price-code">อ่านได้: ${Utils.escapeHTML(barcode)}</div>
                 <div class="scanner-price-label">${priceLabel}</div>
-                <div class="scanner-price-value">฿${Utils.formatCurrency(price)}</div>
+                <div class="scanner-price-value">${Utils.formatCurrency(price)}</div>
                 <div class="scanner-price-facts">
                     <span class="${stock <= 0 ? 'danger' : ''}">คงเหลือ ${stock} ${unitLabel}</span>
                     ${packQty > 1 ? `<span>ประมาณ ${Math.floor(stock / packQty)} กล่อง ${stock % packQty} ${unitLabel}</span>` : ''}
@@ -9037,7 +9037,7 @@ const App = {
                         <button type="button" onclick="App.updatePriceCheckItem('${product.id}', -1)" aria-label="ลดจำนวน">−</button>
                         <button type="button" onclick="App.updatePriceCheckItem('${product.id}', 1)" aria-label="เพิ่มจำนวน">+</button>
                     </div>
-                    <div class="scanner-price-total"><small>${quickCount} ชิ้น · ยอดรวม</small><strong>฿${Utils.formatCurrency(quickTotal)}</strong></div>
+                    <div class="scanner-price-total"><small>${quickCount} ชิ้น · ยอดรวม</small><strong>${Utils.formatCurrency(quickTotal)}</strong></div>
                 </div>
                 <div class="scanner-price-actions">
                     <button type="button" class="scanner-price-reset" onclick="App.clearPriceCheckCart()">เริ่มยอดใหม่</button>
@@ -9149,7 +9149,7 @@ const App = {
                             <div style="font-size:16px; color:#666; margin-bottom:10px;">บาร์โค้ด: ${product.barcode}</div>
                             
                             <div style="font-size:clamp(56px, 14vw, 95px); font-weight:900; color:var(--primary-color); line-height:1; margin-bottom:10px; text-shadow: 1px 1px 2px rgba(0,0,0,0.1);">
-                                ฿${Utils.formatCurrency(product.price)}
+                                ${Utils.formatCurrency(product.price)}
                             </div>
                             
                             <div style="margin-bottom:12px; width:100%; max-width:400px;">
@@ -10221,13 +10221,13 @@ const App = {
 
                     <div style="width:100%;">
                         <div class="vk-product-name">${Utils.escapeHTML(p.name)}</div>
-                        <div class="vk-product-price">฿${Utils.formatCurrency(p.price)}</div>
+                        <div class="vk-product-price">${Utils.formatCurrency(p.price)}</div>
                         <div class="vk-product-unit">ราคาต่อ 1 ${Utils.escapeHTML(unitLabel)} (แตะการ์ดเพื่อฟังซ้ำ 🔊)</div>
                     </div>
 
                     <div class="vk-product-badges">
                         ${p.location ? `<span class="vk-badge location">📍 จุดวาง: ${Utils.escapeHTML(p.location)}</span>` : ''}
-                        ${comp && comp.hasWholesale ? `<span class="vk-badge wholesale">📦 ยกแพ็ค (${comp.wholesaleQty} ${Utils.escapeHTML(comp.unitLabel)}) ฿${Utils.formatCurrency(comp.wholesalePrice)}</span>` : ''}
+                        ${comp && comp.hasWholesale ? `<span class="vk-badge wholesale">📦 ยกแพ็ค (${comp.wholesaleQty} ${Utils.escapeHTML(comp.unitLabel)}) ${Utils.formatCurrency(comp.wholesalePrice)}</span>` : ''}
                         <span class="vk-badge">คงเหลือ ${stock} ${Utils.escapeHTML(unitLabel)}</span>
                     </div>
                 </div>
@@ -10274,7 +10274,7 @@ const App = {
                                         ${item.image ? `<img src="${item.image}" alt="${Utils.escapeHTML(item.name)}">` : '<span class="material-symbols-rounded">inventory_2</span>'}
                                     </div>
                                     <div class="vk-multi-item-name">${Utils.escapeHTML(item.name)}</div>
-                                    <div class="vk-multi-item-price">฿${Utils.formatCurrency(item.price)}</div>
+                                    <div class="vk-multi-item-price">${Utils.formatCurrency(item.price)}</div>
                                     <div class="vk-multi-item-meta">ต่อ ${Utils.escapeHTML(unit)} • เหลือ ${Number(item.stock) || 0}</div>
                                 </div>
                             `;
