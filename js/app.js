@@ -1051,7 +1051,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.70 (28/11/2026)', // Move delivery/advance order button to Delivery section header
+    VERSION: '0.99.71 (21/12/2026)', // Fix logout modal, pack barcode layout, desktop UI & Enter-to-login
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
