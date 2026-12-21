@@ -106,10 +106,12 @@ const App = {
             });
 
             const btnLogin = document.getElementById('btn-login-submit');
+            const loginEmailInput = document.getElementById('login-email');
+            const loginPassInput = document.getElementById('login-password');
             if (btnLogin) {
                 btnLogin.addEventListener('click', async () => {
-                    const email = document.getElementById('login-email').value;
-                    const pass = document.getElementById('login-password').value;
+                    const email = loginEmailInput.value;
+                    const pass = loginPassInput.value;
                     const errDiv = document.getElementById('login-error');
                     errDiv.style.display = 'none';
                     
@@ -117,6 +119,22 @@ const App = {
                     if (!res.success) {
                         errDiv.textContent = 'ล็อกอินล้มเหลว: ' + res.message;
                         errDiv.style.display = 'block';
+                    }
+                });
+                loginEmailInput?.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (loginPassInput && !loginPassInput.value) {
+                            loginPassInput.focus();
+                        } else {
+                            btnLogin.click();
+                        }
+                    }
+                });
+                loginPassInput?.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        btnLogin.click();
                     }
                 });
             }
