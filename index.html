@@ -85,7 +85,7 @@
             <header class="top-bar">
                 <div class="search-container">
                     <span class="material-symbols-rounded">search</span>
-                    <input type="text" id="global-search" placeholder="ค้นหา / สแกนบาร์โค้ด..." inputmode="text"
+                    <input type="search" id="global-search" name="pos-barcode-search" autocomplete="off" placeholder="ค้นหา / สแกนบาร์โค้ด..." inputmode="text"
                         autofocus>
                     <button id="btn-voice-search" class="icon-btn" type="button" aria-label="พูดเพื่อค้นหาสินค้า" title="พูดเพื่อค้นหา">
                         <span class="material-symbols-rounded">mic</span>
@@ -182,8 +182,8 @@
             <span class="material-symbols-rounded" style="font-size:48px; color:var(--primary-color);">account_circle</span>
             <h3>เข้าสู่ระบบ</h3>
             <p style="color:#666; margin-bottom:15px; font-size:14px;">กรุณาล็อกอินเพื่อใช้งานระบบ POS</p>
-            <input type="email" id="login-email" placeholder="อีเมล" style="width:100%; padding:10px; margin-bottom:10px; border:1px solid #ddd; border-radius:4px;">
-            <input type="password" id="login-password" placeholder="รหัสผ่าน" style="width:100%; padding:10px; margin-bottom:15px; border:1px solid #ddd; border-radius:4px;">
+            <input type="email" id="login-email" autocomplete="username" placeholder="อีเมล" style="width:100%; padding:10px; margin-bottom:10px; border:1px solid #ddd; border-radius:4px;">
+            <input type="password" id="login-password" autocomplete="current-password" placeholder="รหัสผ่าน" style="width:100%; padding:10px; margin-bottom:15px; border:1px solid #ddd; border-radius:4px;">
             <div id="login-error" style="color:red; font-size:12px; margin-bottom:10px; display:none;"></div>
             <button class="primary-btn" id="btn-login-submit" style="width:100%;">เข้าสู่ระบบ</button>
             <button class="login-forgot-btn" id="btn-forgot-password" type="button">ลืมรหัสผ่าน?</button>
