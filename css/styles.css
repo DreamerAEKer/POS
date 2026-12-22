@@ -3202,3 +3202,8 @@ button {
 #cart-panel .cart-footer {
     padding-bottom: 24px;
 }
+
+/* Ensure camera scanner always appears above product/edit modals (v0.99.76) */
+#camera-scanner-overlay {
+    z-index: 2147483000 !important;
+}

@@ -1060,7 +1060,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.75 (21/12/2026)', // Hide trailing .00 on whole numbers in formatCurrency
+    VERSION: '0.99.76 (22/12/2026)', // Fix camera scanner overlay z-index above product edit modal
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
