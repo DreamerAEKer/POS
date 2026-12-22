@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.84 (22/12/2026)', // Prompt instant Receive Carton Stock popup when scanning pack barcode in Stock view
+    VERSION: '0.99.85 (22/12/2026)', // Show carton/wholesale price in scan flash popup when pack barcode is scanned
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -5201,7 +5201,7 @@ const App = {
             const product = match.product;
             const isPack = match.isPack;
 
-            if (!App.state.cameraScanner.active) App.showProductFlash(product);
+            if (!App.state.cameraScanner.active) App.showProductFlash(product, isPack);
 
             let addedQty = 0;
 
@@ -5700,7 +5700,7 @@ const App = {
     },
 
     // --- Product Flash Popup (Helper) ---
-    showProductFlash: (product) => {
+    showProductFlash: (product, isPack = false) => {
         // Remove existing flash if any
         const existing = document.getElementById('product-flash-popup');
         if (existing) existing.remove();
@@ -5735,6 +5735,14 @@ const App = {
                </div>`
             : '';
 
+        const packQty = Number(product.wholesaleQty || product.unitsPerBox) || 1;
+        const displayPrice = isPack
+            ? (Number(product.wholesalePrice) > 0 ? Number(product.wholesalePrice) : Number(product.price || 0) * packQty)
+            : Number(product.price || 0);
+        const packBadgeHtml = isPack
+            ? `<div style="font-size:14px; font-weight:800; color:#93c5fd; margin-bottom:4px;">📦 ราคายกลัง (${packQty} ${Utils.escapeHTML(product.unitLabel || 'ชิ้น')})</div>`
+            : '';
+
         popup.innerHTML = `
             <div style="position: absolute; top: 12px; right: 12px; z-index: 10;">
                 <button type="button" class="voice-price-toggle-inline" onclick="event.stopPropagation(); App.toggleVoicePriceSpeech();" title="เปิด/ปิดเสียงอ่านราคา" style="background: rgba(255,255,255,0.18); border: none; color: #fff; border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
@@ -5743,8 +5751,9 @@ const App = {
             </div>
             ${imageHtml}
             <div style="font-size: clamp(20px, 5vw, 26px); font-weight: bold; margin-bottom: 6px; color: #fff; line-height: 1.25;">${Utils.escapeHTML(product.name)}</div>
+            ${packBadgeHtml}
             <div style="font-size: clamp(64px, 17vw, 92px); font-weight: 900; color: #4caf50; margin-bottom: 8px; line-height: 1; text-shadow: 0 4px 20px rgba(76,175,80,0.5);">
-                ${Utils.formatCurrency(product.price)}
+                ${Utils.formatCurrency(displayPrice)}
             </div>
             ${wholesalePill}
             ${product.location ? `
