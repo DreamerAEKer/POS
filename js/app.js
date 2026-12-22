@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.78 (22/12/2026)', // Add dedicated Price Check tab with category filter & single/grid/list views
+    VERSION: '0.99.79 (22/12/2026)', // Optimize Price Check single card for Sunmi V3 & add left/right swipe navigation
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -2086,45 +2086,70 @@ const App = {
             const p = items[App.state.priceListIndex];
             const unit = Utils.escapeHTML(p.unitLabel || 'ชิ้น');
             body.innerHTML = `
-                <div style="max-width:480px; margin:0 auto; background:#fff; border-radius:18px; padding:20px; box-shadow:0 4px 18px rgba(0,0,0,0.07); border:1px solid #e2e8f0; text-align:center;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                        <span style="font-size:13px; font-weight:700; color:#64748b; background:#f1f5f9; padding:4px 10px; border-radius:20px;">${Utils.escapeHTML(p.group || 'ทั่วไป')}</span>
-                        <span style="font-size:13px; font-weight:700; color:#475569;">${App.state.priceListIndex + 1} / ${items.length}</span>
+                <div id="price-single-card" style="max-width:460px; margin:0 auto 88px; background:#fff; border-radius:16px; padding:14px 16px; box-shadow:0 4px 16px rgba(0,0,0,0.07); border:1px solid #e2e8f0; text-align:center; touch-action:pan-y; user-select:none;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <span style="font-size:12px; font-weight:700; color:#64748b; background:#f1f5f9; padding:3px 10px; border-radius:20px;">${Utils.escapeHTML(p.group || 'ทั่วไป')}</span>
+                        <span style="font-size:12px; color:#94a3b8;">👆 ปัดซ้าย-ขวา</span>
+                        <span style="font-size:12px; font-weight:700; color:#475569;">${App.state.priceListIndex + 1} / ${items.length}</span>
                     </div>
 
-                    <div style="width:180px; height:180px; margin:0 auto 14px; border-radius:14px; background:#f8fafc; border:1px solid #e2e8f0; overflow:hidden; display:flex; align-items:center; justify-content:center;">
-                        ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover;">` : '<span class="material-symbols-rounded" style="font-size:64px; color:#cbd5e1;">inventory_2</span>'}
+                    <div style="width:128px; height:128px; margin:0 auto 10px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; overflow:hidden; display:flex; align-items:center; justify-content:center;">
+                        ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover; pointer-events:none;">` : '<span class="material-symbols-rounded" style="font-size:52px; color:#cbd5e1;">inventory_2</span>'}
                     </div>
 
-                    <h3 style="margin:0 0 6px; font-size:22px; color:#0f172a; line-height:1.3;">${Utils.escapeHTML(p.name)}</h3>
-                    <div style="font-size:13px; color:#64748b; margin-bottom:12px;">
+                    <h3 style="margin:0 0 4px; font-size:19px; color:#0f172a; line-height:1.25;">${Utils.escapeHTML(p.name)}</h3>
+                    <div style="font-size:12px; color:#64748b; margin-bottom:10px;">
                         ${p.hasBarcode === false ? 'ไม่มีบาร์โค้ด' : Utils.escapeHTML(p.barcode)}
                         ${p.location ? ` · 📍 ${Utils.escapeHTML(p.location)}` : ''}
                     </div>
 
-                    <div style="background:#f0fdf4; border:2px solid #86efac; border-radius:14px; padding:14px; margin-bottom:14px;">
-                        <div style="font-size:13px; color:#15803d; font-weight:700;">ราคาขายปลีก (ต่อ${unit})</div>
-                        <div style="font-size:48px; font-weight:800; color:#166534; line-height:1.1; margin-top:2px;">${Utils.formatCurrency(p.price)} <span style="font-size:20px; font-weight:600;">บาท</span></div>
-                        ${p.wholesaleQty > 0 && p.wholesalePrice > 0 ? `<div style="margin-top:8px; font-size:15px; font-weight:700; color:#0369a1; background:#e0f2fe; padding:5px 10px; border-radius:8px; display:inline-block;">📦 ยกลัง/แพ็ค (${p.wholesaleQty} ${unit}): ${Utils.formatCurrency(p.wholesalePrice)} บาท</div>` : ''}
-                        ${p.thaiChuaiThaiPrice > 0 ? `<div style="margin-top:6px; font-size:14px; font-weight:700; color:#1d4ed8;">เป๋าตัง (60:40): ${Utils.formatCurrency(p.thaiChuaiThaiPrice)} บาท</div>` : ''}
+                    <div style="background:#f0fdf4; border:2px solid #86efac; border-radius:12px; padding:10px 12px; margin-bottom:10px;">
+                        <div style="font-size:12px; color:#15803d; font-weight:700;">ราคาขายปลีก (ต่อ${unit})</div>
+                        <div style="font-size:40px; font-weight:800; color:#166534; line-height:1.1; margin-top:2px;">${Utils.formatCurrency(p.price)} <span style="font-size:17px; font-weight:600;">บาท</span></div>
+                        ${p.wholesaleQty > 0 && p.wholesalePrice > 0 ? `<div style="margin-top:6px; font-size:13.5px; font-weight:700; color:#0369a1; background:#e0f2fe; padding:4px 10px; border-radius:8px; display:inline-block;">📦 ยกลัง (${p.wholesaleQty} ${unit}): ${Utils.formatCurrency(p.wholesalePrice)} บาท</div>` : ''}
+                        ${p.thaiChuaiThaiPrice > 0 ? `<div style="margin-top:4px; font-size:13px; font-weight:700; color:#1d4ed8;">เป๋าตัง (60:40): ${Utils.formatCurrency(p.thaiChuaiThaiPrice)} บาท</div>` : ''}
                     </div>
 
-                    <div style="display:flex; justify-content:center; gap:14px; font-size:14px; color:#475569; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:center; gap:14px; font-size:13px; color:#475569; margin-bottom:10px;">
                         <span>คงเหลือ: <strong style="color:${p.stock <= 5 ? '#dc2626' : '#0f172a'};">${p.stock} ${unit}</strong></span>
                         ${p.cost ? `<span>ทุน: <strong>${Utils.formatCurrency(p.cost)}</strong></span>` : ''}
                     </div>
 
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-                        <button type="button" class="secondary-btn" onclick="App.stepPriceListSingle(-1)" style="padding:12px; font-size:16px; font-weight:700;">◀ ก่อนหน้า</button>
-                        <button type="button" class="primary-btn" onclick="App.stepPriceListSingle(1)" style="padding:12px; font-size:16px; font-weight:700;">ถัดไป ▶</button>
+                    <div style="display:flex; gap:6px; justify-content:center; margin-bottom:8px;">
+                        <button type="button" class="secondary-btn" onclick="App.speakProductPrice && App.speakProductPrice(App.state.products.find(x=>String(x.id)==='${p.id}'))" style="flex:1; padding:8px 6px; font-size:13px;">🔊 อ่านราคา</button>
+                        <button type="button" class="secondary-btn" onclick="App.addToCart(App.state.products.find(x=>String(x.id)==='${p.id}'))" style="flex:1; padding:8px 6px; font-size:13px;">🛒 ใส่ตะกร้า</button>
+                        <button type="button" class="secondary-btn" onclick="App.openProductModal('${p.id}')" style="flex:1; padding:8px 6px; font-size:13px;">✏️ แก้ไข</button>
                     </div>
-                    <div style="display:flex; gap:8px; justify-content:center;">
-                        <button type="button" class="secondary-btn" onclick="App.speakProductPrice && App.speakProductPrice(App.state.products.find(x=>String(x.id)==='${p.id}'))" style="flex:1; font-size:13px;">🔊 อ่านราคา</button>
-                        <button type="button" class="secondary-btn" onclick="App.addToCart(App.state.products.find(x=>String(x.id)==='${p.id}'))" style="flex:1; font-size:13px;">🛒 ใส่ตะกร้า</button>
-                        <button type="button" class="secondary-btn" onclick="App.openProductModal('${p.id}')" style="flex:1; font-size:13px;">✏️ แก้ไข</button>
+
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <button type="button" class="secondary-btn" onclick="App.stepPriceListSingle(-1)" style="padding:9px; font-size:14px; font-weight:700;">◀ ก่อนหน้า</button>
+                        <button type="button" class="primary-btn" onclick="App.stepPriceListSingle(1)" style="padding:9px; font-size:14px; font-weight:700;">ถัดไป ▶</button>
                     </div>
                 </div>
             `;
+
+            const card = document.getElementById('price-single-card');
+            if (card) {
+                let startX = 0;
+                let startY = 0;
+                card.addEventListener('touchstart', (e) => {
+                    if (!e.touches || e.touches.length !== 1) return;
+                    startX = e.touches[0].clientX;
+                    startY = e.touches[0].clientY;
+                }, { passive: true });
+                card.addEventListener('touchend', (e) => {
+                    if (!e.changedTouches || e.changedTouches.length !== 1) return;
+                    const dx = e.changedTouches[0].clientX - startX;
+                    const dy = e.changedTouches[0].clientY - startY;
+                    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                        if (dx < 0) {
+                            App.stepPriceListSingle(1);  // ปัดซ้าย = ถัดไป
+                        } else {
+                            App.stepPriceListSingle(-1); // ปัดขวา = ย้อนกลับ
+                        }
+                    }
+                }, { passive: true });
+            }
             return;
         }
 
