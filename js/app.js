@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.85 (22/12/2026)', // Show carton/wholesale price in scan flash popup when pack barcode is scanned
+    VERSION: '0.99.86 (22/12/2026)', // Speak carton/wholesale price in showProductFlash when pack barcode is scanned
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -5766,7 +5766,7 @@ const App = {
         `;
 
         document.body.appendChild(popup);
-        App.speakPrice(product.price);
+        App.speakPrice(displayPrice);
 
         // Auto remove after animation (1.8s)
         setTimeout(() => {
