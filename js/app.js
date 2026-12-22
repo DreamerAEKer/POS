@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.81 (22/12/2026)', // Fix Sunmi V3 hardware scanner filling product/pack barcode inputs instead of triggering new-product alert
+    VERSION: '0.99.82 (22/12/2026)', // Support long-press to edit on quick-search product cards in Stock view
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -2348,11 +2348,17 @@ const App = {
         App.renderView('stock');
     },
 
-    startStockLongPress: (productId) => {
+    startStockLongPress: (productId, closeQuickSearch = false) => {
         App.cancelStockLongPress();
+        App._stockLongPressTriggered = false;
         App._stockLongPressTimer = setTimeout(() => {
             App._stockLongPressTimer = null;
+            App._stockLongPressTriggered = true;
             if (navigator.vibrate) { try { navigator.vibrate(30); } catch (_) {} }
+            if (closeQuickSearch) {
+                const panel = document.getElementById('quick-search-results');
+                if (panel) panel.classList.add('hidden');
+            }
             App.openProductModal(productId);
         }, 450);
     },
@@ -4135,7 +4141,11 @@ const App = {
             ${App.state.voiceTranscript ? `<div class="quick-search-heard"><span class="material-symbols-rounded">hearing</span> ได้ยิน: “${Utils.escapeHTML(App.state.voiceTranscript)}”</div>` : ''}
             ${groups.length ? `<div class="quick-search-groups">${groups.map(group => `<button type="button" onclick="App.chooseQuickSearchCategory('${encodeURIComponent(group)}')">${Utils.escapeHTML(group)}</button>`).join('')}</div>` : ''}
             <div class="quick-search-products">${matches.map(p => `
-                    <button type="button" class="quick-search-item" onclick="App.selectQuickSearchProduct('${p.id}')">
+                    <button type="button" class="quick-search-item"
+                        onclick="if(App._stockLongPressTriggered){ App._stockLongPressTriggered=false; return; } App.selectQuickSearchProduct('${p.id}')"
+                        oncontextmenu="return false;"
+                        ontouchstart="App.startStockLongPress('${p.id}', true)" ontouchend="App.cancelStockLongPress()" ontouchmove="App.cancelStockLongPress()" ontouchcancel="App.cancelStockLongPress()"
+                        onmousedown="App.startStockLongPress('${p.id}', true)" onmouseup="App.cancelStockLongPress()" onmouseleave="App.cancelStockLongPress()">
                         <span class="quick-search-thumb">${p.image ? `<img src="${p.image}" alt="">` : '<span class="material-symbols-rounded">inventory_2</span>'}</span>
                         <span class="quick-search-copy"><strong>${Utils.escapeHTML(p.name)}</strong><small>${Utils.escapeHTML(p.group || 'สินค้า')} · เหลือ ${Number(p.stock) || 0}</small></span>
                         <strong class="quick-search-price">${Utils.formatCurrency(p.price)}</strong>
