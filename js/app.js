@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.79 (22/12/2026)', // Optimize Price Check single card for Sunmi V3 & add left/right swipe navigation
+    VERSION: '0.99.80 (22/12/2026)', // Add tap-to-zoom product image viewer in Price Check view
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1989,6 +1989,81 @@ const App = {
         App.renderPriceListBody();
     },
 
+    openImageZoomModal: (src, title = '') => {
+        if (!src) return;
+        document.getElementById('image-zoom-overlay')?.remove();
+        let scale = 1;
+        let posX = 0;
+        let posY = 0;
+        const overlay = document.createElement('div');
+        overlay.id = 'image-zoom-overlay';
+        overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483500; background:rgba(0,0,0,0.92); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px; touch-action:none;';
+        overlay.innerHTML = `
+            <div style="position:fixed; top:12px; left:14px; right:14px; display:flex; justify-content:space-between; align-items:center; z-index:2; gap:8px;">
+                <div style="color:#fff; font-weight:700; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${Utils.escapeHTML(title)}</div>
+                <button type="button" id="btn-zoom-close" style="background:rgba(255,255,255,0.2); color:#fff; border:none; border-radius:50%; width:38px; height:38px; font-size:20px; cursor:pointer; flex-shrink:0;">✕</button>
+            </div>
+            <div id="zoom-stage" style="width:100%; height:75vh; display:flex; align-items:center; justify-content:center; overflow:hidden;">
+                <img id="zoom-img" src="${src}" style="max-width:95%; max-height:72vh; object-fit:contain; transition:transform 0.1s ease-out; transform-origin:center center; user-select:none; -webkit-user-drag:none;">
+            </div>
+            <div style="position:fixed; bottom:20px; display:flex; gap:10px; background:rgba(255,255,255,0.15); padding:8px 14px; border-radius:30px; backdrop-filter:blur(6px);">
+                <button type="button" id="btn-zoom-out" style="background:#fff; color:#0f172a; border:none; border-radius:20px; padding:6px 14px; font-size:16px; font-weight:800; cursor:pointer;">− ซูมออก</button>
+                <button type="button" id="btn-zoom-reset" style="background:rgba(255,255,255,0.25); color:#fff; border:none; border-radius:20px; padding:6px 12px; font-size:14px; font-weight:700; cursor:pointer;">100%</button>
+                <button type="button" id="btn-zoom-in" style="background:#fff; color:#0f172a; border:none; border-radius:20px; padding:6px 14px; font-size:16px; font-weight:800; cursor:pointer;">+ ซูมเข้า</button>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const img = overlay.querySelector('#zoom-img');
+        const applyTransform = () => {
+            if (scale <= 1) { scale = 1; posX = 0; posY = 0; }
+            if (scale > 4) scale = 4;
+            img.style.transform = `translate(${posX}px, ${posY}px) scale(${scale})`;
+            overlay.querySelector('#btn-zoom-reset').textContent = `${Math.round(scale * 100)}%`;
+        };
+
+        overlay.querySelector('#btn-zoom-close').onclick = () => overlay.remove();
+        overlay.querySelector('#btn-zoom-in').onclick = () => { scale += 0.5; applyTransform(); };
+        overlay.querySelector('#btn-zoom-out').onclick = () => { scale -= 0.5; applyTransform(); };
+        overlay.querySelector('#btn-zoom-reset').onclick = () => { scale = 1; posX = 0; posY = 0; applyTransform(); };
+
+        // Touch pinch-to-zoom & drag pan
+        let lastDist = 0;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let isDragging = false;
+        const stage = overlay.querySelector('#zoom-stage');
+        stage.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 2) {
+                isDragging = false;
+                lastDist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+            } else if (e.touches.length === 1 && scale > 1) {
+                isDragging = true;
+                dragStartX = e.touches[0].clientX - posX;
+                dragStartY = e.touches[0].clientY - posY;
+            }
+        }, { passive: true });
+        stage.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 2 && lastDist > 0) {
+                const dist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+                scale = scale * (dist / lastDist);
+                lastDist = dist;
+                applyTransform();
+            } else if (e.touches.length === 1 && isDragging && scale > 1) {
+                posX = e.touches[0].clientX - dragStartX;
+                posY = e.touches[0].clientY - dragStartY;
+                applyTransform();
+            }
+        }, { passive: true });
+        stage.addEventListener('touchend', () => { lastDist = 0; isDragging = false; }, { passive: true });
+    },
+
     openPriceListSingleAt: (productId) => {
         const items = App.getFilteredPriceListProducts();
         const idx = items.findIndex(p => String(p.id) === String(productId));
@@ -2093,11 +2168,11 @@ const App = {
                         <span style="font-size:12px; font-weight:700; color:#475569;">${App.state.priceListIndex + 1} / ${items.length}</span>
                     </div>
 
-                    <div style="width:128px; height:128px; margin:0 auto 10px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; overflow:hidden; display:flex; align-items:center; justify-content:center;">
-                        ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover; pointer-events:none;">` : '<span class="material-symbols-rounded" style="font-size:52px; color:#cbd5e1;">inventory_2</span>'}
+                    <div ${p.image ? `onclick="App.openImageZoomModal(App.state.products.find(x=>String(x.id)==='${p.id}')?.image, App.state.products.find(x=>String(x.id)==='${p.id}')?.name || '')"` : ''} style="position:relative; width:136px; height:136px; margin:0 auto 10px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; overflow:hidden; display:flex; align-items:center; justify-content:center; ${p.image ? 'cursor:zoom-in;' : ''}">
+                        ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover; pointer-events:none;"><span style="position:absolute; bottom:4px; right:4px; background:rgba(0,0,0,0.6); color:#fff; font-size:10px; padding:2px 6px; border-radius:10px;">🔍 ซูม</span>` : '<span class="material-symbols-rounded" style="font-size:52px; color:#cbd5e1;">inventory_2</span>'}
                     </div>
 
-                    <h3 style="margin:0 0 4px; font-size:19px; color:#0f172a; line-height:1.25;">${Utils.escapeHTML(p.name)}</h3>
+                    <h3 style="margin:0 0 4px; font-size:21px; font-weight:800; color:#0f172a; line-height:1.25;">${Utils.escapeHTML(p.name)}</h3>
                     <div style="font-size:12px; color:#64748b; margin-bottom:10px;">
                         ${p.hasBarcode === false ? 'ไม่มีบาร์โค้ด' : Utils.escapeHTML(p.barcode)}
                         ${p.location ? ` · 📍 ${Utils.escapeHTML(p.location)}` : ''}
