@@ -25,6 +25,12 @@ const App = {
         stockAuditFilter: (() => {
             try { return localStorage.getItem('pos_stock_audit_filter') || 'all'; } catch (_) { return 'all'; }
         })(),
+        priceListGroup: 'ALL',
+        priceListSearch: '',
+        priceListLayout: (() => {
+            try { return localStorage.getItem('pos_price_list_layout') || 'grid'; } catch (_) { return 'grid'; }
+        })(),
+        priceListIndex: 0,
         salesReport: {
             startDate: new Date().toISOString().split('T')[0], // Default Today
             endDate: new Date().toISOString().split('T')[0]
@@ -328,6 +334,8 @@ const App = {
             App.renderTablesView(container);
         } else if (viewName === 'customers') {
             App.renderCustomersView(container);
+        } else if (viewName === 'price-list') {
+            App.renderPriceListView(container);
         }
     },
 
@@ -1060,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.77 (22/12/2026)', // Sync product deletions to Firebase across all devices
+    VERSION: '0.99.78 (22/12/2026)', // Add dedicated Price Check tab with category filter & single/grid/list views
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1950,6 +1958,220 @@ const App = {
     setStockTab: (tab) => {
         App.state.stockTab = tab;
         App.renderView('stock');
+    },
+
+    // --- Dedicated Price Check / Price List View ---
+    setPriceListGroup: (group) => {
+        App.state.priceListGroup = group;
+        App.state.priceListIndex = 0;
+        App.renderView('price-list');
+    },
+
+    setPriceListLayout: (layout) => {
+        App.state.priceListLayout = layout;
+        try { localStorage.setItem('pos_price_list_layout', layout); } catch (_) {}
+        App.renderView('price-list');
+    },
+
+    setPriceListSearch: (val) => {
+        App.state.priceListSearch = val || '';
+        App.state.priceListIndex = 0;
+        const container = App.elements.viewContainer;
+        if (container && App.state.currentView === 'price-list') {
+            App.renderPriceListBody();
+        }
+    },
+
+    stepPriceListSingle: (delta) => {
+        const items = App.getFilteredPriceListProducts();
+        if (!items.length) return;
+        App.state.priceListIndex = (App.state.priceListIndex + delta + items.length) % items.length;
+        App.renderPriceListBody();
+    },
+
+    openPriceListSingleAt: (productId) => {
+        const items = App.getFilteredPriceListProducts();
+        const idx = items.findIndex(p => String(p.id) === String(productId));
+        App.state.priceListIndex = idx >= 0 ? idx : 0;
+        App.state.priceListLayout = 'single';
+        try { localStorage.setItem('pos_price_list_layout', 'single'); } catch (_) {}
+        App.renderView('price-list');
+    },
+
+    getFilteredPriceListProducts: () => {
+        let items = [...App.state.products];
+        const grp = App.state.priceListGroup || 'ALL';
+        if (grp !== 'ALL') {
+            if (grp === '__UNGROUPED__') {
+                items = items.filter(p => !p.group || !p.group.trim());
+            } else {
+                items = items.filter(p => p.group === grp);
+            }
+        }
+        const q = (App.state.priceListSearch || App.state.searchQuery || '').trim().toLowerCase();
+        if (q) {
+            items = items.filter(p =>
+                (p.name && p.name.toLowerCase().includes(q)) ||
+                (p.barcode && String(p.barcode).toLowerCase().includes(q)) ||
+                (p.packBarcode && String(p.packBarcode).toLowerCase().includes(q)) ||
+                (p.group && p.group.toLowerCase().includes(q))
+            );
+        }
+        items.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th'));
+        return items;
+    },
+
+    renderPriceListView: (container) => {
+        const allProducts = App.state.products;
+        const groups = [...new Set(allProducts.map(p => p.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
+        const hasUngrouped = allProducts.some(p => !p.group || !p.group.trim());
+        const layout = App.state.priceListLayout || 'grid';
+        const activeGrp = App.state.priceListGroup || 'ALL';
+
+        container.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                <h2 style="margin:0; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-rounded" style="color:var(--primary-color);">sell</span>
+                    เช็คราคาสินค้า
+                </h2>
+                <div style="display:inline-flex; background:#e2e8f0; padding:3px; border-radius:10px; gap:3px;">
+                    <button type="button" onclick="App.setPriceListLayout('single')" style="border:none; padding:7px 12px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px; background:${layout === 'single' ? '#fff' : 'transparent'}; color:${layout === 'single' ? 'var(--primary-color)' : '#475569'}; box-shadow:${layout === 'single' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none'};">
+                        <span class="material-symbols-rounded" style="font-size:18px;">crop_portrait</span> ทีละ 1
+                    </button>
+                    <button type="button" onclick="App.setPriceListLayout('grid')" style="border:none; padding:7px 12px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px; background:${layout === 'grid' ? '#fff' : 'transparent'}; color:${layout === 'grid' ? 'var(--primary-color)' : '#475569'}; box-shadow:${layout === 'grid' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none'};">
+                        <span class="material-symbols-rounded" style="font-size:18px;">grid_view</span> ตาราง
+                    </button>
+                    <button type="button" onclick="App.setPriceListLayout('list')" style="border:none; padding:7px 12px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px; background:${layout === 'list' ? '#fff' : 'transparent'}; color:${layout === 'list' ? 'var(--primary-color)' : '#475569'}; box-shadow:${layout === 'list' ? '0 1px 3px rgba(0,0,0,0.12)' : 'none'};">
+                        <span class="material-symbols-rounded" style="font-size:18px;">view_list</span> ลิสต์
+                    </button>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:8px; margin-bottom:10px;">
+                <input type="search" id="price-list-search" autocomplete="off" value="${Utils.escapeHTML(App.state.priceListSearch || '')}"
+                    oninput="App.setPriceListSearch(this.value)"
+                    placeholder="พิมพ์ชื่อสินค้า หรือบาร์โค้ดเพื่อเช็คราคา..."
+                    style="flex:1; padding:10px 14px; border:1px solid #cbd5e1; border-radius:10px; font-size:15px; background:#fff;">
+            </div>
+
+            <!-- Category Pills -->
+            <div class="filter-bar" style="margin-bottom:12px; overflow-x:auto; flex-wrap:nowrap; padding-bottom:4px;">
+                <button class="filter-btn ${activeGrp === 'ALL' ? 'active' : ''}" onclick="App.setPriceListGroup('ALL')">ทั้งหมด (${allProducts.length})</button>
+                ${groups.map(g => {
+                    const cnt = allProducts.filter(p => p.group === g).length;
+                    return `<button class="filter-btn ${activeGrp === g ? 'active' : ''}" onclick="App.setPriceListGroup('${Utils.escapeHTML(g).replace(/'/g, "\\'")}')">${Utils.escapeHTML(g)} (${cnt})</button>`;
+                }).join('')}
+                ${hasUngrouped ? `<button class="filter-btn ${activeGrp === '__UNGROUPED__' ? 'active' : ''}" onclick="App.setPriceListGroup('__UNGROUPED__')">ไม่ระบุหมวด</button>` : ''}
+            </div>
+
+            <div id="price-list-body"></div>
+        `;
+
+        App.renderPriceListBody();
+    },
+
+    renderPriceListBody: () => {
+        const body = document.getElementById('price-list-body');
+        if (!body) return;
+        const items = App.getFilteredPriceListProducts();
+        const layout = App.state.priceListLayout || 'grid';
+
+        if (items.length === 0) {
+            body.innerHTML = `<div style="text-align:center; padding:48px 16px; color:#94a3b8; background:#fff; border-radius:14px; border:1px solid #e2e8f0;">ไม่พบสินค้าในหมวดนี้</div>`;
+            return;
+        }
+
+        if (layout === 'single') {
+            if (App.state.priceListIndex >= items.length) App.state.priceListIndex = 0;
+            const p = items[App.state.priceListIndex];
+            const unit = Utils.escapeHTML(p.unitLabel || 'ชิ้น');
+            body.innerHTML = `
+                <div style="max-width:480px; margin:0 auto; background:#fff; border-radius:18px; padding:20px; box-shadow:0 4px 18px rgba(0,0,0,0.07); border:1px solid #e2e8f0; text-align:center;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <span style="font-size:13px; font-weight:700; color:#64748b; background:#f1f5f9; padding:4px 10px; border-radius:20px;">${Utils.escapeHTML(p.group || 'ทั่วไป')}</span>
+                        <span style="font-size:13px; font-weight:700; color:#475569;">${App.state.priceListIndex + 1} / ${items.length}</span>
+                    </div>
+
+                    <div style="width:180px; height:180px; margin:0 auto 14px; border-radius:14px; background:#f8fafc; border:1px solid #e2e8f0; overflow:hidden; display:flex; align-items:center; justify-content:center;">
+                        ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover;">` : '<span class="material-symbols-rounded" style="font-size:64px; color:#cbd5e1;">inventory_2</span>'}
+                    </div>
+
+                    <h3 style="margin:0 0 6px; font-size:22px; color:#0f172a; line-height:1.3;">${Utils.escapeHTML(p.name)}</h3>
+                    <div style="font-size:13px; color:#64748b; margin-bottom:12px;">
+                        ${p.hasBarcode === false ? 'ไม่มีบาร์โค้ด' : Utils.escapeHTML(p.barcode)}
+                        ${p.location ? ` · 📍 ${Utils.escapeHTML(p.location)}` : ''}
+                    </div>
+
+                    <div style="background:#f0fdf4; border:2px solid #86efac; border-radius:14px; padding:14px; margin-bottom:14px;">
+                        <div style="font-size:13px; color:#15803d; font-weight:700;">ราคาขายปลีก (ต่อ${unit})</div>
+                        <div style="font-size:48px; font-weight:800; color:#166534; line-height:1.1; margin-top:2px;">${Utils.formatCurrency(p.price)} <span style="font-size:20px; font-weight:600;">บาท</span></div>
+                        ${p.wholesaleQty > 0 && p.wholesalePrice > 0 ? `<div style="margin-top:8px; font-size:15px; font-weight:700; color:#0369a1; background:#e0f2fe; padding:5px 10px; border-radius:8px; display:inline-block;">📦 ยกลัง/แพ็ค (${p.wholesaleQty} ${unit}): ${Utils.formatCurrency(p.wholesalePrice)} บาท</div>` : ''}
+                        ${p.thaiChuaiThaiPrice > 0 ? `<div style="margin-top:6px; font-size:14px; font-weight:700; color:#1d4ed8;">เป๋าตัง (60:40): ${Utils.formatCurrency(p.thaiChuaiThaiPrice)} บาท</div>` : ''}
+                    </div>
+
+                    <div style="display:flex; justify-content:center; gap:14px; font-size:14px; color:#475569; margin-bottom:16px;">
+                        <span>คงเหลือ: <strong style="color:${p.stock <= 5 ? '#dc2626' : '#0f172a'};">${p.stock} ${unit}</strong></span>
+                        ${p.cost ? `<span>ทุน: <strong>${Utils.formatCurrency(p.cost)}</strong></span>` : ''}
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                        <button type="button" class="secondary-btn" onclick="App.stepPriceListSingle(-1)" style="padding:12px; font-size:16px; font-weight:700;">◀ ก่อนหน้า</button>
+                        <button type="button" class="primary-btn" onclick="App.stepPriceListSingle(1)" style="padding:12px; font-size:16px; font-weight:700;">ถัดไป ▶</button>
+                    </div>
+                    <div style="display:flex; gap:8px; justify-content:center;">
+                        <button type="button" class="secondary-btn" onclick="App.speakProductPrice && App.speakProductPrice(App.state.products.find(x=>String(x.id)==='${p.id}'))" style="flex:1; font-size:13px;">🔊 อ่านราคา</button>
+                        <button type="button" class="secondary-btn" onclick="App.addToCart(App.state.products.find(x=>String(x.id)==='${p.id}'))" style="flex:1; font-size:13px;">🛒 ใส่ตะกร้า</button>
+                        <button type="button" class="secondary-btn" onclick="App.openProductModal('${p.id}')" style="flex:1; font-size:13px;">✏️ แก้ไข</button>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        if (layout === 'grid') {
+            body.innerHTML = `
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(155px, 1fr)); gap:10px; padding-bottom:24px;">
+                    ${items.map(p => `
+                        <div onclick="App.openPriceListSingleAt('${p.id}')" style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:10px; cursor:pointer; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+                            <div style="height:105px; border-radius:8px; background:#f8fafc; overflow:hidden; display:flex; align-items:center; justify-content:center;">
+                                ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover;">` : '<span class="material-symbols-rounded" style="font-size:36px; color:#cbd5e1;">inventory_2</span>'}
+                            </div>
+                            <div style="font-weight:700; font-size:14px; color:#0f172a; line-height:1.25; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${Utils.escapeHTML(p.name)}</div>
+                            <div style="margin-top:auto; display:flex; justify-content:space-between; align-items:baseline;">
+                                <span style="font-size:20px; font-weight:800; color:#15803d;">${Utils.formatCurrency(p.price)}</span>
+                                <span style="font-size:12px; color:${p.stock <= 5 ? '#dc2626' : '#64748b'};">เหลือ ${p.stock}</span>
+                            </div>
+                            ${p.wholesaleQty > 0 && p.wholesalePrice > 0 ? `<div style="font-size:11px; color:#0369a1; background:#eff6ff; padding:2px 6px; border-radius:6px;">ลัง (${p.wholesaleQty}): ${Utils.formatCurrency(p.wholesalePrice)}</div>` : ''}
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+            return;
+        }
+
+        // 'list' layout
+        body.innerHTML = `
+            <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; margin-bottom:24px;">
+                ${items.map(p => `
+                    <div onclick="App.openPriceListSingleAt('${p.id}')" style="display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid #f1f5f9; cursor:pointer;">
+                        <div style="width:44px; height:44px; border-radius:8px; background:#f8fafc; overflow:hidden; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
+                            ${p.image ? `<img src="${p.image}" style="width:100%; height:100%; object-fit:cover;">` : '<span class="material-symbols-rounded" style="color:#cbd5e1;">inventory_2</span>'}
+                        </div>
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:700; font-size:15px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${Utils.escapeHTML(p.name)}</div>
+                            <div style="font-size:12px; color:#64748b;">
+                                ${Utils.escapeHTML(p.group || 'ทั่วไป')} · เหลือ <strong style="color:${p.stock <= 5 ? '#dc2626' : '#475569'};">${p.stock}</strong> ${Utils.escapeHTML(p.unitLabel || 'ชิ้น')}
+                                ${p.wholesaleQty > 0 && p.wholesalePrice > 0 ? ` · ลัง(${p.wholesaleQty}): ${Utils.formatCurrency(p.wholesalePrice)}` : ''}
+                            </div>
+                        </div>
+                        <div style="text-align:right; flex-shrink:0;">
+                            <div style="font-size:20px; font-weight:800; color:#15803d;">${Utils.formatCurrency(p.price)}</div>
+                            <div style="font-size:11px; color:#94a3b8;">บาท/${Utils.escapeHTML(p.unitLabel || 'ชิ้น')}</div>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        `;
     },
 
     requestToggleStockBulkMode: () => {
