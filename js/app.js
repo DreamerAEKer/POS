@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.83 (22/12/2026)', // Prevent Enter key in barcode/pack-barcode inputs from prematurely submitting product form
+    VERSION: '0.99.84 (22/12/2026)', // Prompt instant Receive Carton Stock popup when scanning pack barcode in Stock view
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -3620,6 +3620,67 @@ const App = {
         App.setupCategorySuggestions('p-group', 'p-group-suggestions');
     },
 
+    // --- Quick Receive Carton Stock (when scanning packBarcode in Stock view) ---
+    promptReceivePackStock: (product) => {
+        if (!product) return;
+        document.getElementById('receive-pack-overlay')?.remove();
+        const perPack = Number(product.wholesaleQty || product.unitsPerBox) || 1;
+        const unit = Utils.escapeHTML(product.unitLabel || 'ชิ้น');
+        const currentStock = Number(product.stock) || 0;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'receive-pack-overlay';
+        overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:2147483200; display:flex; align-items:center; justify-content:center; padding:16px;';
+        overlay.innerHTML = `
+            <div style="background:#fff; width:100%; max-width:380px; border-radius:16px; padding:20px; box-shadow:0 10px 30px rgba(0,0,0,0.3); text-align:center;">
+                <div style="font-size:38px; margin-bottom:4px;">📦</div>
+                <h3 style="margin:0 0 6px; font-size:19px; color:#0f172a;">รับสต็อกเข้าเป็นลัง</h3>
+                <div style="font-weight:700; font-size:16px; color:#1565c0; margin-bottom:6px;">${Utils.escapeHTML(product.name)}</div>
+                <div style="font-size:13px; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px; margin-bottom:14px;">
+                    1 ลัง = <strong>${perPack} ${unit}</strong> · คงเหลือเดิม: <strong>${currentStock} ${unit}</strong>
+                </div>
+                <label style="display:block; font-size:14px; font-weight:700; color:#334155; margin-bottom:6px;">จำนวนลังที่รับเข้า</label>
+                <input type="number" id="recv-pack-qty" value="1" min="1" inputmode="numeric" style="width:100%; padding:12px; font-size:24px; font-weight:800; text-align:center; border:2px solid #2563eb; border-radius:10px; margin-bottom:8px;">
+                <div id="recv-pack-preview" style="font-size:14px; font-weight:700; color:#15803d; margin-bottom:16px;">
+                    +${perPack} ${unit} ➔ รวมเป็น ${currentStock + perPack} ${unit}
+                </div>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    <button type="button" id="btn-recv-pack-confirm" class="primary-btn" style="padding:12px; font-size:16px; font-weight:700;">✅ บันทึกรับเข้าสต็อก</button>
+                    <button type="button" id="btn-recv-pack-edit" class="secondary-btn" style="padding:10px; font-size:14px;">✏️ แก้ไขข้อมูลสินค้านี้</button>
+                    <button type="button" id="btn-recv-pack-cancel" class="secondary-btn" style="background:#fff; border:1px solid #cbd5e1; color:#475569; padding:10px;">ยกเลิก</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const inp = overlay.querySelector('#recv-pack-qty');
+        const preview = overlay.querySelector('#recv-pack-preview');
+        const updatePreview = () => {
+            const packs = Math.max(0, parseInt(inp.value, 10) || 0);
+            const addUnits = packs * perPack;
+            preview.textContent = `+${addUnits} ${unit} ➔ รวมเป็น ${currentStock + addUnits} ${unit}`;
+        };
+        inp.addEventListener('input', updatePreview);
+        setTimeout(() => { inp.focus(); inp.select(); }, 50);
+
+        const doSave = async () => {
+            const packs = parseInt(inp.value, 10) || 0;
+            if (packs <= 0) return;
+            const addUnits = packs * perPack;
+            product.stock = currentStock + addUnits;
+            product.updatedAt = Date.now();
+            DB.saveProduct(product);
+            overlay.remove();
+            App.renderView('stock');
+            await App.alert(`✅ รับเข้าสต็อกเรียบร้อย!\n${product.name}\nรับเพิ่ม ${packs} ลัง (+${addUnits} ${unit})\nคงเหลือทั้งหมด ${product.stock} ${unit}`);
+        };
+
+        overlay.querySelector('#btn-recv-pack-confirm').onclick = doSave;
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
+        overlay.querySelector('#btn-recv-pack-edit').onclick = () => { overlay.remove(); App.openProductModal(product.id); };
+        overlay.querySelector('#btn-recv-pack-cancel').onclick = () => overlay.remove();
+    },
+
     // --- Duplicate Check & Input Scan Helpers ---
     scanIntoInput: (inputId) => {
         App._scanTargetInputId = inputId;
@@ -5174,8 +5235,13 @@ const App = {
                 );
                 App.playScanFeedback(true);
             }
-            // In Stock/Other views: Just Flash, and scroll to item if in Stock View
+            // In Stock/Other views: if scanned a carton/pack barcode in Stock view, open quick Receive Carton popup!
             if (App.state.currentView === 'stock') {
+                if (isPack) {
+                    if (App.state.cameraScanner.active) App.closeCameraScanner();
+                    App.promptReceivePackStock(product);
+                    return;
+                }
                 // Try to find the element
                 let el = document.getElementById(`stock-item-${product.id}`);
 
