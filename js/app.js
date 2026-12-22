@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.82 (22/12/2026)', // Support long-press to edit on quick-search product cards in Stock view
+    VERSION: '0.99.83 (22/12/2026)', // Prevent Enter key in barcode/pack-barcode inputs from prematurely submitting product form
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -3262,7 +3262,7 @@ const App = {
                     <div style="flex: 1 1 240px;">
                         <label style="font-weight:bold;">บาร์โค้ดสินค้า (ขวด / ชิ้น)</label>
                         <div style="display:flex; gap:5px;">
-                            <input type="text" id="p-barcode" value="${product && product.hasBarcode !== false ? product.barcode : ''}" placeholder="สแกนบาร์โค้ดขวด/ชิ้น" style="flex:1;">
+                            <input type="text" id="p-barcode" value="${product && product.hasBarcode !== false ? product.barcode : ''}" placeholder="สแกนบาร์โค้ดขวด/ชิ้น" style="flex:1;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); }">
                             <button type="button" class="secondary-btn" onclick="App.scanIntoInput('p-barcode')">Scan</button>
                         </div>
                         <small style="color:#667085;">ใช้ยิงขายปลีกทีละขวด/ชิ้น (ปล่อยว่างได้)</small>
@@ -3270,7 +3270,7 @@ const App = {
                     <div style="flex: 1 1 240px;">
                         <label style="font-weight:bold; color:#0d47a1;">📦 บาร์โค้ดลัง / แพ็ค (ถ้ามี)</label>
                         <div style="display:flex; gap:5px;">
-                            <input type="text" id="p-pack-barcode" value="${product ? (product.packBarcode || '') : ''}" placeholder="สแกนบาร์โค้ดข้างลังที่นี่" style="flex:1; border-color:#90caf9;">
+                            <input type="text" id="p-pack-barcode" value="${product ? (product.packBarcode || '') : ''}" placeholder="สแกนบาร์โค้ดข้างลังที่นี่" style="flex:1; border-color:#90caf9;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); }">
                             <button type="button" class="secondary-btn" onclick="App.scanIntoInput('p-pack-barcode')">Scan</button>
                         </div>
                         <small style="color:#1565c0;">ยิงขายยกลัง หรือยิงหาสินค้าเพื่อรับสต็อก</small>
