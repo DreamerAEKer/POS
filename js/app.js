@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.80 (22/12/2026)', // Add tap-to-zoom product image viewer in Price Check view
+    VERSION: '0.99.81 (22/12/2026)', // Fix Sunmi V3 hardware scanner filling product/pack barcode inputs instead of triggering new-product alert
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -3617,6 +3617,10 @@ const App = {
     // --- Duplicate Check & Input Scan Helpers ---
     scanIntoInput: (inputId) => {
         App._scanTargetInputId = inputId;
+        if (App.state && App.state.cameraScanner) {
+            App.state.cameraScanner.lastCode = null;
+            App.state.cameraScanner.lastAt = 0;
+        }
         App.openCameraScanner();
     },
 
@@ -4312,9 +4316,38 @@ const App = {
 
                     const checkInput = document.getElementById('check-input');
                     const modalOverlay = document.getElementById('modal-overlay');
+                    const productModal = document.getElementById('product-modal');
                     if (checkInput && modalOverlay && !modalOverlay.classList.contains('hidden')) {
                         checkInput.value = scanBuffer;
                         checkInput.dispatchEvent(new Event('input', { bubbles: true }));
+                        scanBuffer = '';
+                        scanStartedAt = 0;
+                        return;
+                    }
+
+                    // If Product Add/Edit Modal is open, fill the focused barcode field (or pack/piece barcode) directly!
+                    if (productModal && modalOverlay && !modalOverlay.classList.contains('hidden') && !productModal.classList.contains('hidden')) {
+                        const active = document.activeElement;
+                        const pBarcode = document.getElementById('p-barcode');
+                        const pPackBarcode = document.getElementById('p-pack-barcode');
+                        let targetEl = null;
+                        if (active === pPackBarcode || active === pBarcode || active?.id === 'p-parent-search') {
+                            targetEl = active;
+                        } else if (pBarcode && pBarcode.value.trim() && pPackBarcode) {
+                            targetEl = pPackBarcode;
+                        } else if (pBarcode) {
+                            targetEl = pBarcode;
+                        }
+                        if (targetEl) {
+                            targetEl.value = scanBuffer;
+                            targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+                            App.playScanFeedback(true);
+                            if (targetEl === pBarcode || targetEl === pPackBarcode) {
+                                const currentProdId = document.getElementById('p-id')?.value || '';
+                                const dup = App.findDuplicateBarcodeProduct(scanBuffer, currentProdId);
+                                if (dup) App.showDuplicateBarcodePopup(dup, scanBuffer, 0);
+                            }
+                        }
                         scanBuffer = '';
                         scanStartedAt = 0;
                         return;
