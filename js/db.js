@@ -542,10 +542,16 @@ const DB = {
             const productsById = new Map(products.map(product => [String(product.id), product]));
             let synced = 0;
             let added = 0;
+            let removed = 0;
+            const deletedIds = new Set();
             const catalogBackfills = [];
             snapshot.forEach(doc => {
                 const data = doc.data();
                 const productId = String(doc.id);
+                if (data.deleted === true) {
+                    deletedIds.add(productId);
+                    return;
+                }
                 let product = productsById.get(productId);
                 const stock = Number(data.stock);
                 const hasCatalog = typeof data.name === 'string' && data.name.trim() !== '';
@@ -602,7 +608,16 @@ const DB = {
                 );
                 backfilled += results.filter(result => result.status === 'fulfilled').length;
             }
-            if (synced > 0 || added > 0) {
+            if (deletedIds.size > 0) {
+                const beforeLen = products.length;
+                for (let i = products.length - 1; i >= 0; i--) {
+                    if (deletedIds.has(String(products[i].id))) {
+                        products.splice(i, 1);
+                    }
+                }
+                removed = beforeLen - products.length;
+            }
+            if (synced > 0 || added > 0 || removed > 0) {
                 await DB.saveProducts(products);
                 if (typeof App !== 'undefined' && App.state) {
                     App.state.products = products;
@@ -721,11 +736,17 @@ const DB = {
 
     deleteProduct: (id) => {
         let products = DB.getProducts();
-        products = products.filter(p => p.id !== id);
-
-        // Keep the cloud stock record as a recovery trail. It can be cleaned
-        // up explicitly by an administrator after catalog deletion is verified.
+        products = products.filter(p => String(p.id) !== String(id));
         DB.saveToLocalStorage(DB.KEYS.PRODUCTS, products);
+
+        // Mark as deleted in Firebase so all other devices also remove it on sync
+        if (dbFirestore && DB.currentUser) {
+            dbFirestore.collection(DB.STOCK_COLLECTION).doc(String(id)).set({
+                deleted: true,
+                deletedAt: Date.now(),
+                deletedBy: DB.currentUser.email || ''
+            }, { merge: true }).catch(err => console.error('Firebase deleteProduct sync error:', err));
+        }
     },
 
     getProductByBarcode: (barcode) => {
