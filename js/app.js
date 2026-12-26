@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.86 (22/12/2026)', // Speak carton/wholesale price in showProductFlash when pack barcode is scanned
+    VERSION: '0.99.87 (26/12/2026)', // Sunmi V3 compact table bill pad: tap row +1, long-press edit/delete, per-table undo
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -7887,6 +7887,254 @@ const App = {
         }
     },
 
+    _tableUndoStacks: {},
+
+    _pushTableUndo: (tableId, bill, label = '') => {
+        const key = String(tableId);
+        if (!App._tableUndoStacks[key]) App._tableUndoStacks[key] = [];
+        const stack = App._tableUndoStacks[key];
+        stack.push({
+            items: JSON.parse(JSON.stringify(bill.items || [])),
+            deletionLog: JSON.parse(JSON.stringify(bill.deletionLog || [])),
+            label: String(label || ''),
+            at: Date.now()
+        });
+        if (stack.length > 25) stack.shift();
+    },
+
+    undoTableAction: (tableId) => {
+        const key = String(tableId);
+        const stack = App._tableUndoStacks[key];
+        if (!stack || stack.length === 0) return;
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+
+        const prev = stack.pop();
+        bill.items = prev.items || [];
+        bill.deletionLog = prev.deletionLog || [];
+        App.playScanFeedback(true);
+        App._tablePadState ||= { tableId: table.id, expandedTimeRows: {}, calculatedRows: {} };
+        App._tablePadState.lastUndoNotice = prev.label ? `ย้อนกลับ: ${prev.label}` : 'ย้อนกลับรายการล่าสุดแล้ว';
+        App._saveTableBillSession(table.id, bill);
+        App.showTableDetailsModal(table, bill);
+    },
+
+    toggleTableQuickBar: (tableId) => {
+        App._tablePadState ||= { tableId, expandedTimeRows: {}, calculatedRows: {} };
+        App._tablePadState.showQuickBar = !App._tablePadState.showQuickBar;
+        const session = App._ensureTableBillSession(tableId);
+        if (session) App.showTableDetailsModal(session.table, session.bill);
+    },
+
+    deleteTableItemFromPad: async (tableId, itemIndex) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const item = bill.items[itemIndex];
+        if (!item) return;
+
+        const unitLabel = item.unitLabel || item.unit || 'ชิ้น';
+        const confirmed = await App.confirm(
+            `ยืนยันลบรายการนี้ออกจากโต๊ะทั้งหมด?\n\nสินค้า: ${item.name}\nจำนวนรวม: ${item.qty} ${unitLabel}`,
+            'ลบรายการทั้งแถว'
+        );
+        if (!confirmed) return;
+
+        App._pushTableUndo(table.id, bill, `ลบ ${item.name}`);
+        const deletedAt = Date.now();
+        if (!Array.isArray(bill.deletionLog)) bill.deletionLog = [];
+        bill.deletionLog.push({
+            id: 'DEL-' + deletedAt + '-' + Math.random().toString(36).slice(2, 6),
+            itemId: item.id,
+            itemName: item.name,
+            qty: Number(item.qty) || 0,
+            unit: unitLabel,
+            price: Number(item.price) || 0,
+            additionOrder: 'ทั้งแถว',
+            addedAt: (item.additions && item.additions[0]?.at) || bill.timestamp || deletedAt,
+            deletedAt
+        });
+        bill.items.splice(itemIndex, 1);
+        App._saveTableBillSession(table.id, bill);
+        App.showTableDetailsModal(table, bill);
+    },
+
+    closeTableRowActionSheet: () => {
+        const sheet = document.getElementById('table-row-action-sheet');
+        if (sheet) sheet.remove();
+    },
+
+    openTableRowActionSheet: (tableId, itemIndex) => {
+        App.closeTableRowActionSheet();
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const item = bill.items[itemIndex];
+        if (!item) return;
+
+        App.normalizeTableItemAdditions(item, bill.timestamp);
+        const unitLabel = item.unitLabel || item.unit || 'ชิ้น';
+        const tallyExpr = App.formatTableTallyExpression(item);
+        const lineTotal = App.calcItemTotal(item);
+        const modal = document.getElementById('table-detail-modal');
+        if (!modal) return;
+
+        const sheet = document.createElement('div');
+        sheet.id = 'table-row-action-sheet';
+        sheet.className = 'tally-action-sheet-backdrop';
+        sheet.innerHTML = `
+            <div class="tally-action-sheet" onclick="event.stopPropagation()">
+                <div class="tally-action-sheet-header">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.2;">${Utils.escapeHTML(item.name)}</div>
+                        <div style="font-size:13px; color:#64748b; margin-top:3px;">
+                            รอยจด: <strong style="color:#b45309;">${Utils.escapeHTML(tallyExpr)}</strong>
+                            • รวม <strong>${item.qty} ${Utils.escapeHTML(unitLabel)}</strong> = <strong style="color:#15803d;">${Utils.formatCurrency(lineTotal)}</strong>
+                        </div>
+                    </div>
+                    <button type="button" class="icon-btn" onclick="App.closeTableRowActionSheet()" style="width:34px; height:34px; border-radius:50%; background:#f1f5f9;">
+                        <span class="material-symbols-rounded" style="font-size:20px;">close</span>
+                    </button>
+                </div>
+
+                <div style="font-size:12px; font-weight:800; color:#64748b; margin-bottom:6px;">จดเพิ่มด่วน</div>
+                <div class="tally-sheet-quick-grid">
+                    <button type="button" class="tally-sheet-btn green" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 1, false)">+1</button>
+                    <button type="button" class="tally-sheet-btn green" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 2, false)">+2</button>
+                    <button type="button" class="tally-sheet-btn green" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 3, false)">+3</button>
+                    <button type="button" class="tally-sheet-btn blue" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 1, true)">+ระบุ</button>
+                </div>
+
+                <div style="font-size:12px; font-weight:800; color:#64748b; margin:10px 0 6px;">แก้ไข / ลบ</div>
+                <div class="tally-sheet-actions">
+                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.removeTableAdditionEntry('${table.id}', ${itemIndex}, -1)">
+                        <span class="material-symbols-rounded" style="color:#ea580c;">remove_circle</span>
+                        <span>ลบครั้งล่าสุด (−1 รอบ)</span>
+                    </button>
+                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.updateTableItemPrice('${table.id}', ${itemIndex})">
+                        <span class="material-symbols-rounded" style="color:#2563eb;">sell</span>
+                        <span>แก้ไขราคาต่อหน่วย (ปัจจุบัน ${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})</span>
+                    </button>
+                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.toggleTableRowTimeLog('${table.id}', ${itemIndex})">
+                        <span class="material-symbols-rounded" style="color:#7c3aed;">schedule</span>
+                        <span>ดู / ซ่อนประวัติเวลาสั่งและลบรายครั้ง</span>
+                    </button>
+                    <button type="button" class="tally-sheet-action-item danger" onclick="App.closeTableRowActionSheet(); App.deleteTableItemFromPad('${table.id}', ${itemIndex})">
+                        <span class="material-symbols-rounded">delete_forever</span>
+                        <span>ลบรายการนี้ออกจากโต๊ะทั้งแถว</span>
+                    </button>
+                </div>
+            </div>
+        `;
+        sheet.addEventListener('click', () => App.closeTableRowActionSheet());
+        modal.appendChild(sheet);
+    },
+
+    _bindTableRowInteractions: (modal, tableId) => {
+        if (!modal) return;
+        const rows = modal.querySelectorAll('.tally-row-card[data-row-idx]');
+        rows.forEach((row) => {
+            const idx = Number(row.getAttribute('data-row-idx'));
+            let pressTimer = null;
+            let longPressed = false;
+            let moved = false;
+            let startX = 0;
+            let startY = 0;
+            let ignoreMouse = false;
+
+            const clearTimer = () => {
+                if (pressTimer) {
+                    clearTimeout(pressTimer);
+                    pressTimer = null;
+                }
+                row.classList.remove('pressing');
+            };
+
+            const isExcludedTarget = (target) => {
+                return Boolean(target && target.closest('[data-no-row-tap="1"]'));
+            };
+
+            const startPress = (x, y, target) => {
+                if (isExcludedTarget(target)) return;
+                longPressed = false;
+                moved = false;
+                startX = x;
+                startY = y;
+                row.classList.add('pressing');
+                pressTimer = setTimeout(() => {
+                    longPressed = true;
+                    row.classList.remove('pressing');
+                    if (navigator.vibrate) {
+                        try { navigator.vibrate(25); } catch (_) {}
+                    }
+                    App.openTableRowActionSheet(tableId, idx);
+                }, 430);
+            };
+
+            const movePress = (x, y) => {
+                if (!pressTimer) return;
+                if (Math.abs(x - startX) > 10 || Math.abs(y - startY) > 10) {
+                    moved = true;
+                    clearTimer();
+                }
+            };
+
+            const endPress = (target) => {
+                const wasPressing = Boolean(pressTimer);
+                clearTimer();
+                if (longPressed || moved || !wasPressing) return;
+                if (isExcludedTarget(target)) return;
+                App.addTableItemQty(tableId, idx, 1, false);
+            };
+
+            row.addEventListener('touchstart', (e) => {
+                ignoreMouse = true;
+                const t = e.touches[0];
+                if (t) startPress(t.clientX, t.clientY, e.target);
+            }, { passive: true });
+
+            row.addEventListener('touchmove', (e) => {
+                const t = e.touches[0];
+                if (t) movePress(t.clientX, t.clientY);
+            }, { passive: true });
+
+            row.addEventListener('touchend', (e) => {
+                if (longPressed) {
+                    e.preventDefault();
+                }
+                endPress(e.target);
+                setTimeout(() => { ignoreMouse = false; }, 350);
+            });
+
+            row.addEventListener('touchcancel', clearTimer);
+
+            row.addEventListener('mousedown', (e) => {
+                if (ignoreMouse || e.button !== 0) return;
+                startPress(e.clientX, e.clientY, e.target);
+            });
+
+            row.addEventListener('mousemove', (e) => {
+                if (ignoreMouse) return;
+                movePress(e.clientX, e.clientY);
+            });
+
+            row.addEventListener('mouseup', (e) => {
+                if (ignoreMouse) return;
+                endPress(e.target);
+            });
+
+            row.addEventListener('mouseleave', clearTimer);
+            row.addEventListener('contextmenu', (e) => {
+                if (!isExcludedTarget(e.target)) {
+                    e.preventDefault();
+                    clearTimer();
+                    App.openTableRowActionSheet(tableId, idx);
+                }
+            });
+        });
+    },
+
     addTableItemQty: async (tableId, itemIndex, deltaQty = 1, askCustom = false) => {
         const session = App._ensureTableBillSession(tableId);
         if (!session) return;
@@ -7902,6 +8150,9 @@ const App = {
             if (!qtyToAdd || qtyToAdd <= 0) return;
         }
 
+        App._pushTableUndo(table.id, bill, `+${qtyToAdd} ${item.name}`);
+        App.playScanFeedback(true);
+
         App.normalizeTableItemAdditions(item, bill.timestamp);
         item.additions.push({
             qty: qtyToAdd,
@@ -7911,6 +8162,9 @@ const App = {
             deletedAt: null
         });
         item.qty = item.additions.filter(e => !e.deleted).reduce((sum, e) => sum + e.qty, 0);
+        App._tablePadState ||= { tableId: table.id, expandedTimeRows: {}, calculatedRows: {} };
+        App._tablePadState.lastFlashedRowIdx = itemIndex;
+        App._tablePadState.lastUndoNotice = '';
         App._saveTableBillSession(table.id, bill);
         App.showTableDetailsModal(table, bill);
     },
@@ -7961,6 +8215,7 @@ const App = {
         const confirmed = await App.confirm(confirmMsg, 'ยืนยันการลบรายการ');
         if (!confirmed) return;
 
+        App._pushTableUndo(table.id, bill, `ลบ ${item.name} (−${target.qty})`);
         const deletedAt = Date.now();
         target.deleted = true;
         target.deletedAt = deletedAt;
@@ -8034,6 +8289,7 @@ const App = {
         const product = customKey || App.state.products.find(p => String(p.id) === String(productId));
         if (!product) return;
 
+        App._pushTableUndo(table.id, bill, `+1 ${product.name}`);
         App.playScanFeedback(true);
 
         const now = Date.now();
@@ -8127,6 +8383,7 @@ const App = {
             await DB.saveSettings({ tableCustomEffectKeys: customKeys, tablePinnedKeyIds: pinnedIds });
         }
 
+        App._pushTableUndo(table.id, bill, `จด ${name} (+${qty})`);
         App.playScanFeedback(true);
 
         const existing = bill.items.find(i => i.name.trim().toLowerCase() === name.toLowerCase() && (price === 0 || Number(i.price) === price));
@@ -8162,6 +8419,7 @@ const App = {
         if (entered === null) return;
         const newPrice = Number(entered);
         if (Number.isNaN(newPrice) || newPrice < 0) return;
+        App._pushTableUndo(table.id, bill, `แก้ราคา ${item.name}`);
         item.price = newPrice;
         App._saveTableBillSession(table.id, bill);
         App.showTableDetailsModal(table, bill);
@@ -8282,7 +8540,14 @@ const App = {
 
         const state = App._tablePadState && String(App._tablePadState.tableId) === String(table.id)
             ? App._tablePadState
-            : (App._tablePadState = { tableId: table.id, expandedTimeRows: {}, calculatedRows: {}, allCalculated: false, quickSearch: '', pendingCartItems: null, editKeysMode: false, showDeliveryDetailsForm: false });
+            : (App._tablePadState = { tableId: table.id, expandedTimeRows: {}, calculatedRows: {}, allCalculated: false, quickSearch: '', pendingCartItems: null, editKeysMode: false, showDeliveryDetailsForm: false, showQuickBar: (bill.items || []).length === 0, lastFlashedRowIdx: -1, lastUndoNotice: '' });
+
+        const undoStack = App._tableUndoStacks[String(table.id)] || [];
+        const undoCount = undoStack.length;
+        const undoNotice = state.lastUndoNotice || '';
+        const flashedIdx = Number.isInteger(state.lastFlashedRowIdx) ? state.lastFlashedRowIdx : -1;
+        state.lastFlashedRowIdx = -1;
+        state.lastUndoNotice = '';
 
         const isDelivery = Boolean(table.isDelivery || bill.deliveryTime);
 
@@ -8459,33 +8724,25 @@ const App = {
                 </div>
             ` : '';
 
+            const isFlashed = flashedIdx === idx;
             return `
-                <div class="tally-row">
-                    <div class="tally-main-line">
-                        <div class="tally-item-title">
-                            ${idx + 1}. ${Utils.escapeHTML(item.name)}
-                            <button type="button" onclick="App.updateTableItemPrice('${table.id}', ${idx})" style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer; text-decoration:underline; padding:0 4px; min-height:auto;" title="แตะเพื่อแก้ราคาต่อหน่วย">
-                                (@${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})
-                            </button>
+                <div class="tally-row tally-row-card ${isFlashed ? 'tally-flash-added' : ''}" data-row-idx="${idx}">
+                    <div class="tally-compact-line">
+                        <div class="tally-quick-plus" aria-hidden="true">+1</div>
+                        <div class="tally-item-meta">
+                            <div class="tally-item-title-compact">
+                                <span class="tally-row-num">${idx + 1}.</span>
+                                <span>${Utils.escapeHTML(item.name)}</span>
+                            </div>
+                            <div class="tally-item-sub">
+                                <span class="tally-unit-price">@${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)}</span>
+                                ${isCalcShown ? `<span class="tally-inline-calc">• ${item.qty} ${Utils.escapeHTML(unitLabel)} = <strong>${Utils.formatCurrency(lineTotal)}</strong></span>` : ''}
+                            </div>
                         </div>
-                        <button type="button" class="tally-expr-btn" onclick="App.toggleTableRowTimeLog('${table.id}', ${idx})" title="แตะเพื่อดูประวัติเวลาที่สั่งเพิ่มและเวลาที่ลบ">
-                            <span>${Utils.escapeHTML(tallyExpr)}</span>
-                            ${deletedEntriesCount > 0 ? `<span style="font-size:11px; background:#fee2e2; color:#b91c1c; padding:1px 6px; border-radius:99px; font-weight:800;">ประวัติลบ ${deletedEntriesCount}</span>` : ''}
-                            <span class="material-symbols-rounded" style="font-size:17px; color:#92400e;">schedule</span>
-                        </button>
-                    </div>
-                    <div class="tally-controls-line">
-                        <div class="tally-plus-group">
-                            <button type="button" class="tally-plus-btn add-green" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)">+1</button>
-                            <button type="button" class="tally-plus-btn add-green" onclick="App.addTableItemQty('${table.id}', ${idx}, 2, false)">+2</button>
-                            <button type="button" class="tally-plus-btn" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, true)">+ระบุ</button>
-                            <button type="button" class="tally-plus-btn" style="color:#b91c1c; background:#fef2f2; border-color:#fecaca;" onclick="App.removeTableAdditionEntry('${table.id}', ${idx}, -1)" title="ลบครั้งล่าสุด (ถามยืนยันก่อน)">−ลบ</button>
-                        </div>
-                        <button type="button" class="tally-calc-btn ${isCalcShown ? 'calculated' : ''}" onclick="App.toggleTableRowCalculation('${table.id}', ${idx})">
-                            <span class="material-symbols-rounded" style="font-size:17px;">calculate</span>
-                            ${isCalcShown
-                                ? `รวม ${item.qty} ${Utils.escapeHTML(unitLabel)} = ${Utils.formatCurrency(lineTotal)}`
-                                : 'คำนวณแถว'}
+                        <button type="button" class="tally-expr-btn tally-expr-compact" data-no-row-tap="1" onclick="App.toggleTableRowTimeLog('${table.id}', ${idx})" title="แตะเพื่อดูประวัติเวลาที่สั่งเพิ่มและเวลาที่ลบ">
+                            <span class="tally-expr-text">${Utils.escapeHTML(tallyExpr)}</span>
+                            ${deletedEntriesCount > 0 ? `<span class="tally-del-dot" title="มีประวัติลบ ${deletedEntriesCount} ครั้ง">${deletedEntriesCount}</span>` : ''}
+                            <span class="material-symbols-rounded" style="font-size:15px; color:#92400e;">schedule</span>
                         </button>
                     </div>
                     ${timeLogHtml}
@@ -8493,7 +8750,7 @@ const App = {
             `;
         }).join('') : `
             <div style="text-align:center; padding:26px 12px; color:#78716c;">
-                <span class="material-symbols-rounded" style="font-size:42px; opacity:0.5; display:block; margin-bottom:6px;">edit_note</span>
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.5; display:block; margin-bottom:6px;">edit_note</span>
                 ยังไม่มีรายการจดในบิลนี้<br>
                 <small>แตะปุ่มคีย์ด่วนด้านบน หรือพิมพ์จดรายการด่วนได้เลยครับ</small>
             </div>
@@ -8535,28 +8792,54 @@ const App = {
         modal.innerHTML = `
             <div class="table-pad-header">
                 <div class="table-pad-title-wrap">
-                    <div style="font-size:12px; font-weight:700; color:#78716c; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                        <span>${isDelivery ? '🛵 กระดานบิลออเดอร์ส่ง/ล่วงหน้า' : `📝 กระดานบิลจดโต๊ะ (${Utils.escapeHTML(table.name)})`}</span>
-                        <span>• ${isDelivery ? `สั่งเมื่อ ${openedTimeStr}` : `🟢 เริ่มเปิดโต๊ะ ${openedTimeStr} (นั่งแล้ว ${sittingDurationStr})`}</span>
+                    <div style="font-size:11.5px; font-weight:700; color:#78716c; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                        <span>${isDelivery ? '🛵 ออเดอร์ส่ง' : `📝 ${Utils.escapeHTML(table.name)}`}</span>
+                        <span>• ${isDelivery ? `สั่ง ${openedTimeStr}` : `🟢 ${openedTimeStr} (${sittingDurationStr})`}</span>
                     </div>
                     ${!isDelivery ? `
                         <input type="text" class="table-pad-name-input" value="${Utils.escapeHTML(bill.note || table.name)}"
                             placeholder="ตั้งชื่อโต๊ะ / ลูกค้า เช่น โต๊ะภูผา"
                             onchange="App.saveTablePadNote('${table.id}', this.value)">
                     ` : `
-                        <div style="font-size:20px; font-weight:900; color:#9a3412;">${Utils.escapeHTML(bill.note || 'ลูกค้าสั่งส่ง')}</div>
+                        <div style="font-size:18px; font-weight:900; color:#9a3412;">${Utils.escapeHTML(bill.note || 'ลูกค้าสั่งส่ง')}</div>
                     `}
                 </div>
-                <button class="icon-btn" onclick="App.closeModals()" title="ปิดหน้าต่าง" style="background:#fff; border:1px solid #d4c5a9; border-radius:50%; width:38px; height:38px;">
-                    <span class="material-symbols-rounded">close</span>
-                </button>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                    <button type="button" class="tally-undo-btn ${undoCount > 0 ? 'active' : ''}" onclick="App.undoTableAction('${table.id}')" ${undoCount === 0 ? 'disabled' : ''} title="ย้อนกลับรายการล่าสุดของโต๊ะนี้">
+                        <span class="material-symbols-rounded" style="font-size:18px;">undo</span>
+                        <span>ย้อนกลับ</span>
+                        ${undoCount > 0 ? `<span class="tally-undo-badge">${undoCount}</span>` : ''}
+                    </button>
+                    <button class="icon-btn" onclick="App.closeModals()" title="ปิดหน้าต่าง" style="background:#fff; border:1px solid #d4c5a9; border-radius:50%; width:36px; height:36px;">
+                        <span class="material-symbols-rounded" style="font-size:20px;">close</span>
+                    </button>
+                </div>
             </div>
 
             <div class="table-pad-body">
+                ${undoNotice ? `
+                    <div class="tally-undo-toast">
+                        <span class="material-symbols-rounded" style="font-size:16px;">history</span>
+                        <span>${Utils.escapeHTML(undoNotice)}</span>
+                    </div>
+                ` : ''}
                 ${pendingBannerHtml}
                 ${deliveryHeaderSectionHtml}
 
+                <!-- Collapsible Toggle for Quick-Add Soundboard -->
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:${state.showQuickBar ? '8px' : '10px'};">
+                    <button type="button" class="tally-quick-toggle-btn ${state.showQuickBar ? 'open' : ''}" onclick="App.toggleTableQuickBar('${table.id}')">
+                        <span class="material-symbols-rounded" style="font-size:18px;">${state.showQuickBar ? 'expand_less' : 'add_circle'}</span>
+                        <span>${state.showQuickBar ? 'ซ่อนแผงปุ่มคีย์ด่วน' : 'เพิ่มรายการใหม่ / ปุ่มคีย์ด่วน'}</span>
+                    </button>
+                    <button type="button" class="tally-calc-btn ${state.allCalculated ? 'calculated' : ''}" onclick="App.calculateAllTableRows('${table.id}')">
+                        <span class="material-symbols-rounded" style="font-size:16px;">calculate</span>
+                        ${state.allCalculated ? 'ซ่อนยอดแถว' : 'แสดงยอดทุกแถว'}
+                    </button>
+                </div>
+
                 <!-- Soundboard / Effect Key Pad for Table & Delivery Products -->
+                ${state.showQuickBar ? `
                 <div class="table-quick-bar">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
                         <span style="font-size:13px; font-weight:800; color:#f8fafc; display:flex; align-items:center; gap:5px;">
@@ -8600,14 +8883,13 @@ const App = {
                         <button type="button" onclick="App.addCustomHandwrittenItemToTable('${table.id}', true)" style="padding:6px 7px; font-size:11.5px; font-weight:800; background:#f59e0b; color:#0f172a; border-radius:8px; white-space:nowrap; min-height:36px;" title="จดลงบิลและสร้างเป็นปุ่มคีย์ด่วนถาวร">+ปุ่มคีย์</button>
                     </div>
                 </div>
+                ` : ''}
 
                 <!-- Handwritten Bill Sheet -->
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                    <span style="font-size:13px; font-weight:800; color:#57534e;">📋 รายการที่จดไว้ (แตะตัวเลขสีเหลืองเพื่อดูเวลาสั่ง/ลบ)</span>
-                    <button type="button" class="tally-calc-btn ${state.allCalculated ? 'calculated' : ''}" onclick="App.calculateAllTableRows('${table.id}')">
-                        <span class="material-symbols-rounded" style="font-size:16px;">calculate</span>
-                        ${state.allCalculated ? 'ซ่อนผลคำนวณ' : 'คำนวณทุกแถว & รวม'}
-                    </button>
+                <div class="tally-sheet-hint">
+                    <span>👆 แตะที่แถว = <strong>+1 ทันที</strong></span>
+                    <span>•</span>
+                    <span>👇 กดค้าง = <strong>แก้ไข / ลบ</strong></span>
                 </div>
 
                 <div class="handwritten-sheet">
@@ -8650,6 +8932,7 @@ const App = {
 
         overlay.classList.remove('hidden');
         modal.classList.remove('hidden');
+        App._bindTableRowInteractions(modal, table.id);
     },
 
     showTableReceiptModal: (tableId) => {
