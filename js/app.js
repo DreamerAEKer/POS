@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.93 (26/12/2026)', // Collapsible deletion log toggle button on table bill pad
+    VERSION: '0.99.94 (26/12/2026)', // Remove row index numbers (1., 2., 3.) so they are never confused with item quantities
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -8881,7 +8881,6 @@ const App = {
                         <button type="button" class="tally-quick-plus" data-no-row-tap="1" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)" title="กดเพื่อ +1 ${Utils.escapeHTML(item.name)}">+1</button>
                         <div class="tally-item-meta">
                             <div class="tally-item-title-compact">
-                                <span class="tally-row-num">${idx + 1}.</span>
                                 <span>${Utils.escapeHTML(item.name)}</span>
                             </div>
                             <div class="tally-item-sub">
@@ -9428,7 +9427,7 @@ const App = {
                             return `
                                 <div class="split-item-row ${selQ > 0 ? 'selected' : ''}">
                                     <div style="flex:1; min-width:0;">
-                                        <div style="font-size:14.5px; font-weight:800; color:#0f172a;">${idx + 1}. ${Utils.escapeHTML(item.name)}</div>
+                                        <div style="font-size:14.5px; font-weight:800; color:#0f172a;">${Utils.escapeHTML(item.name)}</div>
                                         <div style="font-size:12px; color:#64748b;">
                                             มี ${maxQ} ${Utils.escapeHTML(unitLabel)} • @${Utils.formatCurrency(item.price)}
                                             ${selQ > 0 ? ` • <strong style="color:#7c3aed;">จ่าย ${Utils.formatCurrency(subAmt)}</strong>` : ''}
