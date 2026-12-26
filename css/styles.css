@@ -2485,25 +2485,29 @@ button {
 
 .tally-quick-plus {
     flex-shrink: 0;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
+    width: 44px;
+    height: 40px;
+    padding: 0;
+    border-radius: 11px;
     background: linear-gradient(180deg, #dcfce7 0%, #bbf7d0 100%);
     border: 1.5px solid #4ade80;
-    border-bottom: 3px solid #16a34a;
+    border-bottom: 4px solid #16a34a;
     color: #14532d;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 900;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 1px 3px rgba(22, 163, 74, 0.2);
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(22, 163, 74, 0.22);
+    transition: transform 0.06s ease, border-bottom-width 0.06s ease, background 0.1s ease;
 }
 
-.tally-row-card.pressing .tally-quick-plus {
+.tally-quick-plus:active {
+    transform: translateY(2px) scale(0.96);
+    border-bottom-width: 1.5px;
     background: #16a34a;
     color: #fff;
-    border-bottom-width: 1.5px;
 }
 
 .tally-item-meta {

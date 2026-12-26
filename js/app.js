@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.87 (26/12/2026)', // Sunmi V3 compact table bill pad: tap row +1, long-press edit/delete, per-table undo
+    VERSION: '0.99.88 (26/12/2026)', // Sunmi V3 table pad: scroll-safe +1 button only, long-press row to edit/delete
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -8081,12 +8081,8 @@ const App = {
                 }
             };
 
-            const endPress = (target) => {
-                const wasPressing = Boolean(pressTimer);
+            const endPress = () => {
                 clearTimer();
-                if (longPressed || moved || !wasPressing) return;
-                if (isExcludedTarget(target)) return;
-                App.addTableItemQty(tableId, idx, 1, false);
             };
 
             row.addEventListener('touchstart', (e) => {
@@ -8104,7 +8100,7 @@ const App = {
                 if (longPressed) {
                     e.preventDefault();
                 }
-                endPress(e.target);
+                endPress();
                 setTimeout(() => { ignoreMouse = false; }, 350);
             });
 
@@ -8120,9 +8116,9 @@ const App = {
                 movePress(e.clientX, e.clientY);
             });
 
-            row.addEventListener('mouseup', (e) => {
+            row.addEventListener('mouseup', () => {
                 if (ignoreMouse) return;
-                endPress(e.target);
+                endPress();
             });
 
             row.addEventListener('mouseleave', clearTimer);
@@ -8729,7 +8725,7 @@ const App = {
             return `
                 <div class="tally-row tally-row-card ${isFlashed ? 'tally-flash-added' : ''}" data-row-idx="${idx}">
                     <div class="tally-compact-line">
-                        <div class="tally-quick-plus" aria-hidden="true">+1</div>
+                        <button type="button" class="tally-quick-plus" data-no-row-tap="1" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)" title="กดเพื่อ +1 ${Utils.escapeHTML(item.name)}">+1</button>
                         <div class="tally-item-meta">
                             <div class="tally-item-title-compact">
                                 <span class="tally-row-num">${idx + 1}.</span>
@@ -8888,9 +8884,9 @@ const App = {
 
                 <!-- Handwritten Bill Sheet -->
                 <div class="tally-sheet-hint">
-                    <span>👆 แตะที่แถว = <strong>+1 ทันที</strong></span>
+                    <span>👆 กดปุ่ม <strong>+1</strong> เพื่อบวก</span>
                     <span>•</span>
-                    <span>👇 กดค้าง = <strong>แก้ไข / ลบ</strong></span>
+                    <span>👇 กดค้างที่แถว = <strong>แก้ไข / ลบ</strong></span>
                 </div>
 
                 <div class="handwritten-sheet">
