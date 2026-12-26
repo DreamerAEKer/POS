@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.1 (26/12/2026)', // Add Reprint and Edit Bill buttons directly on Table Bill History cards
+    VERSION: '1.0.2 (26/12/2026)', // Compact, glanceable table bill history cards for Sunmi V3
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -10010,72 +10010,57 @@ const App = {
             const schedStr = rec.scheduledAt ? fmtTime(new Date(rec.scheduledAt).getTime()) : '-';
             const dispStr = rec.dispatchedAt ? fmtTime(rec.dispatchedAt) : 'ไม่ได้กดออกส่ง';
 
+            const statusColor = rec.status === 'open' ? '#f59e0b' : (rec.status === 'cancelled' ? '#ef4444' : '#16a34a');
             const statusBadge = rec.status === 'open'
-                ? '<span style="background:#fef3c7; color:#b45309; padding:2px 8px; border-radius:99px; font-size:11.5px; font-weight:800;">🟢 กำลังเปิดอยู่</span>'
+                ? '<span style="background:#fef3c7; color:#b45309; padding:1px 7px; border-radius:99px; font-size:11px; font-weight:800;">กำลังเปิด</span>'
                 : (rec.status === 'cancelled'
-                    ? '<span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:99px; font-size:11.5px; font-weight:800;">❌ ยกเลิก</span>'
-                    : '<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:99px; font-size:11.5px; font-weight:800;">✅ เช็คบิลแล้ว</span>');
+                    ? '<span style="background:#fee2e2; color:#b91c1c; padding:1px 7px; border-radius:99px; font-size:11px; font-weight:800;">ยกเลิก</span>'
+                    : '<span style="background:#dcfce7; color:#15803d; padding:1px 7px; border-radius:99px; font-size:11px; font-weight:800;">จ่ายแล้ว</span>');
+
+            const displayTitle = (rec.title && rec.tableName && rec.title !== rec.tableName)
+                ? `${rec.tableName} • ${rec.title}`
+                : (rec.title || rec.tableName || 'โต๊ะ');
 
             const itemsSummary = (rec.items || []).map(it => {
-                const expr = App.formatTableTallyExpression(it);
-                return `${Utils.escapeHTML(it.name)} <strong style="color:#b45309;">(${Utils.escapeHTML(expr)})</strong>`;
+                const dName = App.getTableDisplayName(it);
+                return `${Utils.escapeHTML(dName)} <strong>×${it.qty || 1}</strong>`;
             }).join(' • ');
 
+            const timeLine = isDelivery
+                ? `${dateBadge} • สั่ง ${openTimeStr} • นัด ${schedStr}${rec.dispatchedAt ? ` • ส่ง ${dispStr}` : ''}`
+                : `${dateBadge} • ${openTimeStr} → ${closeTimeStr} (${durationStr})`;
+
             return `
-                <div style="background:#fff; border:1.5px solid ${isDelivery ? '#fdba74' : '#cbd5e1'}; border-radius:14px; padding:12px 14px; box-shadow:0 2px 6px rgba(15,23,42,0.05);">
-                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-                        <div>
-                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                <span style="font-size:12px; font-weight:800; background:${isDelivery ? '#ffedd5' : '#e0f2fe'}; color:${isDelivery ? '#c2410c' : '#0369a1'}; padding:2px 8px; border-radius:6px;">
-                                    ${isDelivery ? '🛵 ออเดอร์ส่ง' : `🍽️ ${Utils.escapeHTML(rec.tableName || 'โต๊ะ')}`}
-                                </span>
-                                <strong style="font-size:16px; color:#0f172a;">${Utils.escapeHTML(rec.title)}</strong>
-                                ${statusBadge}
-                            </div>
-                            <div style="font-size:11.5px; color:#64748b; margin-top:2px;">📅 วันที่ ${dateBadge} • เลขบิล #${Utils.escapeHTML(rec.id)}</div>
+                <div style="background:#fff; border:1px solid #e2e8f0; border-left:5px solid ${statusColor}; border-radius:12px; padding:9px 11px; box-shadow:0 2px 5px rgba(15,23,42,0.05);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+                        <div style="display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap;">
+                            <span style="font-size:15px; font-weight:900; color:#0f172a;">${isDelivery ? '🛵' : '🍽️'} ${Utils.escapeHTML(displayTitle)}</span>
+                            ${statusBadge}
                         </div>
-                        <div style="text-align:right;">
-                            <div style="font-size:20px; font-weight:900; color:#b45309;">${Utils.formatCurrency(rec.total)}</div>
-                            <div style="font-size:11px; color:#64748b;">${(rec.items || []).length} รายการ</div>
-                        </div>
+                        <div style="font-size:20px; font-weight:900; color:#b45309; white-space:nowrap;">${Utils.formatCurrency(rec.total)}</div>
                     </div>
 
-                    <!-- Time Breakdown Box -->
-                    ${isDelivery ? `
-                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:6px; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:8px 10px; margin-bottom:8px; font-size:12px;">
-                            <div><span style="color:#9a3412;">📝 เวลาสั่ง:</span><br><strong style="color:#0f172a;">${openTimeStr}</strong></div>
-                            <div><span style="color:#9a3412;">⏰ เวลานัดส่ง:</span><br><strong style="color:#0f172a;">${schedStr}</strong></div>
-                            <div><span style="color:#9a3412;">🛵 เวลาออกส่ง:</span><br><strong style="color:${rec.dispatchedAt ? '#059669' : '#64748b'};">${dispStr}</strong></div>
-                            <div><span style="color:#9a3412;">🏁 เวลาเช็คบิล:</span><br><strong style="color:#15803d;">${closeTimeStr}</strong></div>
-                        </div>
-                    ` : `
-                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:6px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:8px 10px; margin-bottom:8px; font-size:12px;">
-                            <div><span style="color:#166534;">🟢 เวลาเริ่มเปิดโต๊ะ:</span><br><strong style="color:#0f172a; font-size:13.5px;">${openTimeStr}</strong></div>
-                            <div><span style="color:#166534;">🏁 เวลาเช็คบิล:</span><br><strong style="color:#15803d; font-size:13.5px;">${closeTimeStr}</strong></div>
-                            <div><span style="color:#166534;">⏱️ ระยะเวลานั่ง:</span><br><strong style="color:#0369a1; font-size:13.5px;">${durationStr}</strong></div>
-                        </div>
-                    `}
-
-                    ${rec.deliveryDetails?.address ? `
-                        <div style="font-size:12px; color:#334155; margin-bottom:6px;">📍 ที่อยู่จัดส่ง: ${Utils.escapeHTML(rec.deliveryDetails.address)}</div>
-                    ` : ''}
-
-                    <div style="font-size:12.5px; color:#44403c; background:#fffdf7; border:1px dashed #d4c5a9; border-radius:8px; padding:6px 10px; margin-bottom:8px;">
-                        📋 ${itemsSummary || 'ไม่มีรายการสินค้า'}
+                    <div style="font-size:11.5px; color:#475569; margin-bottom:5px; display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                        <span>🕒 ${timeLine}</span>
+                        <span style="color:#94a3b8;">${(rec.items || []).length} รายการ</span>
                     </div>
 
-                    <div style="display:flex; justify-content:flex-end; gap:6px; flex-wrap:wrap;">
-                        <button type="button" class="secondary-btn" onclick="App.printHistoryTableBill('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px; color:#0f172a; border-color:#94a3b8;">
-                            <span class="material-symbols-rounded" style="font-size:16px;">print</span> พิมพ์บิล
+                    <div style="font-size:12px; color:#334155; background:#f8fafc; border-radius:7px; padding:5px 8px; margin-bottom:7px; line-height:1.35;">
+                        ${itemsSummary || '<span style="color:#94a3b8;">ไม่มีรายการสินค้า</span>'}
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:5px;">
+                        <button type="button" class="secondary-btn" onclick="App.printHistoryTableBill('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:3px; color:#0f172a; border-color:#cbd5e1; min-height:32px;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">print</span> พิมพ์
                         </button>
-                        <button type="button" class="secondary-btn" onclick="App.editHistoryTableBill('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px; color:#1d4ed8; border-color:#93c5fd; background:#eff6ff;">
-                            <span class="material-symbols-rounded" style="font-size:16px;">edit</span> แก้ไขบิล
+                        <button type="button" class="secondary-btn" onclick="App.editHistoryTableBill('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:3px; color:#1d4ed8; border-color:#93c5fd; background:#eff6ff; min-height:32px;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">edit</span> แก้ไข
                         </button>
-                        <button type="button" class="secondary-btn" onclick="App.viewHistoryBillDetail('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px;">
-                            <span class="material-symbols-rounded" style="font-size:16px;">receipt_long</span> รายละเอียด
+                        <button type="button" class="secondary-btn" onclick="App.viewHistoryBillDetail('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:3px; min-height:32px;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">receipt_long</span> ดูบิล
                         </button>
-                        <button type="button" class="primary-btn" onclick="App.repeatOrderFromHistory('${rec.id}')" style="padding:5px 11px; font-size:12px; background:#0f172a; display:flex; align-items:center; gap:4px;">
-                            <span class="material-symbols-rounded" style="font-size:16px;">replay</span> สั่งซ้ำ
+                        <button type="button" class="primary-btn" onclick="App.repeatOrderFromHistory('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; background:#0f172a; display:flex; align-items:center; justify-content:center; gap:3px; min-height:32px;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">replay</span> สั่งซ้ำ
                         </button>
                     </div>
                 </div>
