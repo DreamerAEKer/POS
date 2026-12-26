@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.94 (26/12/2026)', // Remove row index numbers (1., 2., 3.) so they are never confused with item quantities
+    VERSION: '0.99.95 (26/12/2026)', // Table item nicknames (preserve stock name), instant search-to-pin, promote custom item to stock
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -8048,6 +8048,98 @@ const App = {
         App.showTableDetailsModal(table, bill);
     },
 
+    getTableDisplayName: (item) => {
+        if (!item) return '';
+        const settings = DB.getSettings();
+        const nickMap = settings.tableProductNicknames || {};
+        const byId = item.id ? nickMap[String(item.id)] : '';
+        return String(byId || item.shortName || item.name || '').trim();
+    },
+
+    editTableItemNickname: async (tableId, itemIndex) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const item = bill.items[itemIndex];
+        if (!item) return;
+
+        const currentDisp = App.getTableDisplayName(item);
+        const stockProd = (App.state.products || []).find(p => String(p.id) === String(item.id));
+        const stockHint = stockProd
+            ? `\n(ชื่อจริงในสต็อก: "${stockProd.name}" — จะไม่ถูกเปลี่ยนแปลง)`
+            : '\n(รายการคีย์เฉพาะหน้า — เปลี่ยนชื่อเรียกบนโต๊ะได้อิสระ)';
+
+        const entered = await App.prompt(
+            `ตั้งชื่อย่อ / ชื่อเรียกบนโต๊ะ:${stockHint}\n(เว้นว่างเพื่อกลับไปใช้ชื่อเดิม)`,
+            currentDisp
+        );
+        if (entered === null) return;
+
+        const trimmed = String(entered).trim();
+        App._pushTableUndo(table.id, bill, `เปลี่ยนชื่อย่อ ${currentDisp}`);
+
+        const settings = DB.getSettings();
+        const nickMap = { ...(settings.tableProductNicknames || {}) };
+        if (trimmed && trimmed !== item.name) {
+            item.shortName = trimmed;
+            if (item.id) nickMap[String(item.id)] = trimmed;
+        } else {
+            delete item.shortName;
+            if (item.id) delete nickMap[String(item.id)];
+        }
+        await DB.saveSettings({ tableProductNicknames: nickMap });
+        App._saveTableBillSession(table.id, bill);
+        App.showTableDetailsModal(table, bill);
+    },
+
+    promoteCustomTableItemToStock: async (tableId, itemIndex) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const item = bill.items[itemIndex];
+        if (!item) return;
+
+        const realName = await App.prompt(
+            `บันทึก "${item.name}" เข้าสต็อกสินค้าของร้าน\nตั้งชื่อจริงในสต็อก (สามารถไปเติมบาร์โค้ด/ต้นทุน/จำนวนสต็อกในหน้าสต็อกภายหลังได้):`,
+            item.name
+        );
+        if (realName === null) return;
+        const trimmedName = String(realName).trim();
+        if (!trimmedName) return;
+
+        const newProd = {
+            id: 'P-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+            name: trimmedName,
+            price: Number(item.price) || 0,
+            cost: 0,
+            stock: 0,
+            unit: item.unitLabel || item.unit || 'ชิ้น',
+            group: 'โต๊ะ/เครื่องดื่ม',
+            barcode: '',
+            createdAt: Date.now()
+        };
+
+        await DB.addProduct(newProd);
+        App.state.products = DB.getProducts();
+
+        // Preserve any nickname if different from stock name
+        const oldDisp = App.getTableDisplayName(item);
+        item.id = newProd.id;
+        item.name = newProd.name;
+        item.isQuick = false;
+        if (oldDisp && oldDisp !== newProd.name) {
+            item.shortName = oldDisp;
+            const settings = DB.getSettings();
+            const nickMap = { ...(settings.tableProductNicknames || {}) };
+            nickMap[String(newProd.id)] = oldDisp;
+            await DB.saveSettings({ tableProductNicknames: nickMap });
+        }
+
+        App._saveTableBillSession(table.id, bill);
+        App.showTableDetailsModal(table, bill);
+        await App.alert(`บันทึก "${newProd.name}" เข้าสต็อกเรียบร้อยแล้ว!\nตอนเช็คบิลระบบจะตัดสต็อกให้อัตโนมัติ (ติดลบได้หากยังไม่เติมสต็อก) และคุณสามารถไปเติมบาร์โค้ด/ต้นทุนในหน้าสต็อกได้ทุกเมื่อครับ`);
+    },
+
     openTableRowActionSheet: (tableId, itemIndex) => {
         App.closeTableRowActionSheet();
         const session = App._ensureTableBillSession(tableId);
@@ -8060,6 +8152,8 @@ const App = {
         const unitLabel = item.unitLabel || item.unit || 'ชิ้น';
         const tallyExpr = App.formatTableTallyExpression(item);
         const lineTotal = App.calcItemTotal(item);
+        const dispName = App.getTableDisplayName(item);
+        const stockProd = (App.state.products || []).find(p => String(p.id) === String(item.id));
         const modal = document.getElementById('table-detail-modal');
         if (!modal) return;
 
@@ -8070,7 +8164,8 @@ const App = {
             <div class="tally-action-sheet" onclick="event.stopPropagation()">
                 <div class="tally-action-sheet-header">
                     <div style="min-width:0; flex:1;">
-                        <div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.2;">${Utils.escapeHTML(item.name)}</div>
+                        <div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.2;">${Utils.escapeHTML(dispName)}</div>
+                        ${stockProd && stockProd.name !== dispName ? `<div style="font-size:11.5px; color:#64748b; margin-top:2px;">📦 สต็อก: ${Utils.escapeHTML(stockProd.name)} (คงเหลือ ${stockProd.stock ?? 0})</div>` : (stockProd ? `<div style="font-size:11.5px; color:#047857; margin-top:2px;">📦 เชื่อมสต็อกแล้ว (คงเหลือ ${stockProd.stock ?? 0})</div>` : `<div style="font-size:11.5px; color:#d97706; margin-top:2px;">✏️ รายการคีย์เฉพาะหน้า (ยังไม่ผูกสต็อก)</div>`)}
                         <div style="font-size:13px; color:#64748b; margin-top:3px;">
                             รอยจด: <strong style="color:#b45309;">${Utils.escapeHTML(tallyExpr)}</strong>
                             • รวม <strong>${item.qty} ${Utils.escapeHTML(unitLabel)}</strong> = <strong style="color:#15803d;">${Utils.formatCurrency(lineTotal)}</strong>
@@ -8094,6 +8189,16 @@ const App = {
 
                 <div style="font-size:12px; font-weight:800; color:#64748b; margin:12px 0 6px;">จัดการเพิ่มเติม</div>
                 <div class="tally-sheet-actions">
+                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.editTableItemNickname('${table.id}', ${itemIndex})">
+                        <span class="material-symbols-rounded" style="color:#0891b2;">badge</span>
+                        <span>ตั้งชื่อย่อ / ชื่อเรียกบนโต๊ะ (ไม่เปลี่ยนชื่อสต็อก)</span>
+                    </button>
+                    ${!stockProd ? `
+                        <button type="button" class="tally-sheet-action-item" style="background:#fffbeb; border-color:#fcd34d; color:#92400e;" onclick="App.closeTableRowActionSheet(); App.promoteCustomTableItemToStock('${table.id}', ${itemIndex})">
+                            <span class="material-symbols-rounded" style="color:#d97706;">inventory_2</span>
+                            <span>บันทึกเข้าสต็อกสินค้า (ไปเติมข้อมูลภายหลังได้)</span>
+                        </button>
+                    ` : ''}
                     <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.updateTableItemPrice('${table.id}', ${itemIndex})">
                         <span class="material-symbols-rounded" style="color:#2563eb;">sell</span>
                         <span>แก้ไขราคาต่อหน่วย (ปัจจุบัน ${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})</span>
@@ -8667,13 +8772,15 @@ const App = {
             const inBillItem = billItems.find(i => String(i.id) === String(p.id) || (i.name === p.name && Number(i.price) === Number(p.price)));
             const activeQty = inBillItem ? (Number(inBillItem.qty) || 0) : 0;
             const isPinned = pinnedIds ? pinnedIds.includes(String(p.id)) : true;
+            const showPinBadge = editMode || Boolean(q);
+            const chipLabel = App.getTableDisplayName(p);
 
             return `
                 <button type="button" class="table-effect-key ${theme}" onclick="App.quickAddProductToTable('${tableId}', '${Utils.escapeHTML(p.id)}')" title="${editMode ? (isPinned ? 'แตะเพื่อเอาออกจากแผงปุ่มคีย์' : 'แตะเพื่อปักหมุดลงแผงปุ่มคีย์') : `แตะเพื่อจด +1 ${Utils.escapeHTML(p.name)}`}">
-                    ${editMode ? `<span class="key-unpin-badge" style="background:${isPinned ? '#ef4444' : '#22c55e'};">${isPinned ? '✕' : '📌'}</span>` : ''}
+                    ${showPinBadge ? `<span class="key-unpin-badge" onclick="event.stopPropagation(); App.togglePinTableEffectKey('${tableId}', '${Utils.escapeHTML(p.id)}')" style="background:${isPinned ? '#ef4444' : '#22c55e'};" title="${isPinned ? 'เอาออกจากปุ่มคีย์ด่วน' : 'ปักหมุดเป็นปุ่มคีย์ด่วน'}">${isPinned ? '✕' : '📌'}</span>` : ''}
                     ${activeQty > 0 ? `<span class="key-count-badge">×${activeQty}</span>` : ''}
                     <span class="key-emoji">${emoji}</span>
-                    <span class="key-title">${Utils.escapeHTML(p.name)}</span>
+                    <span class="key-title">${Utils.escapeHTML(chipLabel)}</span>
                     <span class="key-price">${Utils.formatCurrency(p.price)}</span>
                 </button>
             `;
@@ -8875,13 +8982,14 @@ const App = {
             ` : '';
 
             const isFlashed = flashedIdx === idx;
+            const dispName = App.getTableDisplayName(item);
             return `
                 <div class="tally-row tally-row-card ${isFlashed ? 'tally-flash-added' : ''}" data-row-idx="${idx}">
                     <div class="tally-compact-line">
-                        <button type="button" class="tally-quick-plus" data-no-row-tap="1" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)" title="กดเพื่อ +1 ${Utils.escapeHTML(item.name)}">+1</button>
+                        <button type="button" class="tally-quick-plus" data-no-row-tap="1" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)" title="กดเพื่อ +1 ${Utils.escapeHTML(dispName)}">+1</button>
                         <div class="tally-item-meta">
                             <div class="tally-item-title-compact">
-                                <span>${Utils.escapeHTML(item.name)}</span>
+                                <span>${Utils.escapeHTML(dispName)}</span>
                             </div>
                             <div class="tally-item-sub">
                                 <span class="tally-unit-price">@${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)}</span>
