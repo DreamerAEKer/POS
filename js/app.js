@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.0 (26/12/2026)', // Add Table Bill History button directly inside Table Bill Pad
+    VERSION: '1.0.1 (26/12/2026)', // Add Reprint and Edit Bill buttons directly on Table Bill History cards
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -9900,6 +9900,61 @@ const App = {
         return Array.from(mapById.values()).sort((a, b) => (b.closedAt || b.openedAt) - (a.closedAt || a.openedAt));
     },
 
+    printHistoryTableBill: (recordId) => {
+        const all = App._collectTableAndDeliveryHistory();
+        const rec = all.find(r => String(r.id) === String(recordId));
+        if (!rec) return;
+        const saleObj = {
+            id: rec.id,
+            billId: rec.id,
+            date: new Date(rec.closedAt || rec.openedAt || Date.now()).toISOString(),
+            items: (rec.items || []).map(it => ({ ...it, finalLineTotal: App.calcItemTotal(it) })),
+            total: Number(rec.total) || (rec.items || []).reduce((s, i) => s + App.calcItemTotal(i), 0),
+            received: Number(rec.total) || 0,
+            change: 0,
+            paymentMethod: rec.paymentMethod || 'cash',
+            note: rec.title || rec.tableName || ''
+        };
+        if (typeof App.printReceipt === 'function') {
+            App.printReceipt(saleObj);
+        } else {
+            App.viewHistoryBillDetail(recordId);
+            setTimeout(() => window.print(), 250);
+        }
+    },
+
+    editHistoryTableBill: async (recordId) => {
+        const all = App._collectTableAndDeliveryHistory();
+        const rec = all.find(r => String(r.id) === String(recordId));
+        if (!rec) return;
+
+        // If still open on a table, open that table's pad directly
+        if (rec.status === 'open') {
+            const tables = DB.getTables();
+            const activeTable = tables.find(t => String(t.billId) === String(rec.id));
+            if (activeTable) {
+                const session = App._ensureTableBillSession(activeTable.id);
+                if (session) {
+                    App.showTableDetailsModal(session.table, session.bill);
+                    return;
+                }
+            }
+        }
+
+        // Otherwise load the completed sale into POS Edit Mode
+        if (typeof App.editBill === 'function') {
+            App.closeModals();
+            await App.editBill(rec.id);
+            return;
+        }
+        if (typeof App.showBillDetailByID === 'function') {
+            App.closeModals();
+            App.showBillDetailByID(rec.id);
+            return;
+        }
+        App.viewHistoryBillDetail(recordId);
+    },
+
     openTableDeliveryHistoryModal: (filterType = 'all', dateFilter = 'all', customDate = '', searchQuery = '') => {
         App._historyModalState = { filterType, dateFilter, customDate, searchQuery };
         const overlay = document.getElementById('modal-overlay');
@@ -10009,12 +10064,18 @@ const App = {
                         📋 ${itemsSummary || 'ไม่มีรายการสินค้า'}
                     </div>
 
-                    <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
-                        <button type="button" class="secondary-btn" onclick="App.viewHistoryBillDetail('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px;">
-                            <span class="material-symbols-rounded" style="font-size:16px;">receipt_long</span> ดูเวลาจดรายครั้ง / ใบเสร็จ
+                    <div style="display:flex; justify-content:flex-end; gap:6px; flex-wrap:wrap;">
+                        <button type="button" class="secondary-btn" onclick="App.printHistoryTableBill('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px; color:#0f172a; border-color:#94a3b8;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">print</span> พิมพ์บิล
                         </button>
-                        <button type="button" class="primary-btn" onclick="App.repeatOrderFromHistory('${rec.id}')" style="padding:5px 12px; font-size:12px; background:#0f172a; display:flex; align-items:center; gap:4px;">
-                            <span class="material-symbols-rounded" style="font-size:16px;">replay</span> สั่งซ้ำ / เปิดบิลใหม่จากประวัตินี้
+                        <button type="button" class="secondary-btn" onclick="App.editHistoryTableBill('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px; color:#1d4ed8; border-color:#93c5fd; background:#eff6ff;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">edit</span> แก้ไขบิล
+                        </button>
+                        <button type="button" class="secondary-btn" onclick="App.viewHistoryBillDetail('${rec.id}')" style="padding:5px 10px; font-size:12px; display:flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">receipt_long</span> รายละเอียด
+                        </button>
+                        <button type="button" class="primary-btn" onclick="App.repeatOrderFromHistory('${rec.id}')" style="padding:5px 11px; font-size:12px; background:#0f172a; display:flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">replay</span> สั่งซ้ำ
                         </button>
                     </div>
                 </div>
