@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.99 (26/12/2026)', // Record split-bill payments into table history (orderType: table, tableId, tableName, note)
+    VERSION: '1.0.0 (26/12/2026)', // Add Table Bill History button directly inside Table Bill Pad
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -9214,10 +9214,13 @@ const App = {
 
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     <button type="button" class="secondary-btn" onclick="App.loadTableAndGoToPos('${table.id}')" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; font-size:13px;">
-                        <span class="material-symbols-rounded" style="font-size:18px;">storefront</span> ไปเลือกจากหน้าขาย
+                        <span class="material-symbols-rounded" style="font-size:18px;">storefront</span> หน้าขาย
+                    </button>
+                    <button type="button" class="secondary-btn" onclick="App.openTableDeliveryHistoryModal('${isDelivery ? 'delivery' : 'table'}', 'all')" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; font-size:13px; color:#0f172a; border-color:#cbd5e1;">
+                        <span class="material-symbols-rounded" style="font-size:18px;">history</span> ประวัติบิล
                     </button>
                     <button type="button" class="secondary-btn" onclick="${isDelivery ? `App.cancelDeliveryBill('${bill.id}')` : `App.cancelTableBill('${table.id}')`}" style="color:#c62828; border-color:#ef9a9a; display:flex; align-items:center; justify-content:center; gap:4px; font-size:13px;">
-                        <span class="material-symbols-rounded" style="font-size:18px;">delete</span> ${isDelivery ? 'ยกเลิกออเดอร์ส่ง' : 'ล้างบิลโต๊ะ'}
+                        <span class="material-symbols-rounded" style="font-size:18px;">delete</span> ${isDelivery ? 'ยกเลิก' : 'ล้างบิล'}
                     </button>
                 </div>
             </div>
