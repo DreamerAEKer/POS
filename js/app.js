@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.89 (26/12/2026)', // Sunmi V3 table pad: direct total qty editor (− [total] +) in long-press sheet
+    VERSION: '0.99.90 (26/12/2026)', // Clean numeric-only tally expression (remove unit prefix like ถัง/แก้ว from 1 + 1 + 1)
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -7708,14 +7708,7 @@ const App = {
         if (!item) return '0';
         const additions = App.normalizeTableItemAdditions(item).filter(entry => !entry.deleted);
         if (!additions.length) return '0';
-        const unit = (additions[0].unit || item.unitLabel || item.unit || '').trim();
-        const showUnitOnFirst = unit && !['ชิ้น', 'อัน'].includes(unit);
-        return additions.map((entry, idx) => {
-            if (idx === 0 && showUnitOnFirst) {
-                return `${entry.qty}${unit}`;
-            }
-            return String(entry.qty);
-        }).join(' + ');
+        return additions.map(entry => String(entry.qty)).join(' + ');
     },
 
     _ensureTableBillSession: (sessionKey) => {
