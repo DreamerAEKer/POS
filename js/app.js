@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.91 (26/12/2026)', // Zero-delay instant +1 DOM update and touch-action: manipulation on Sunmi V3
+    VERSION: '0.99.92 (26/12/2026)', // Richer table cards with clear totals + Split Bill by Item (แยกจ่ายตามสั่ง)
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -7169,16 +7169,27 @@ const App = {
 
         // Filter out delivery bills to show separately
         const deliveryBills = parkedBills.filter(b => b.deliveryTime);
+        const occupiedTables = tables.filter(t => t.billId && parkedBills.some(b => b.id === t.billId));
+        const grandOpenTotal = occupiedTables.reduce((sum, t) => {
+            const b = parkedBills.find(x => x.id === t.billId);
+            return sum + (b ? (b.items || []).reduce((s, i) => s + App.calcItemTotal(i), 0) : 0);
+        }, 0);
 
         container.innerHTML = `
-            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:15px;">
-                <h2 style="margin:0;">จัดการโต๊ะ (Dine-in)</h2>
-                <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                    <button class="primary-btn" onclick="App.openTableDeliveryHistoryModal('all', 'all')" style="display:flex; align-items:center; gap:5px; padding:8px 14px; background:#0f172a;">
-                        <span class="material-symbols-rounded">history</span> 📜 ประวัติโต๊ะ/ส่งย้อนหลัง
+            <div class="tables-top-header">
+                <div>
+                    <h2 style="margin:0; font-size:20px; font-weight:900; color:#0f172a;">🍽️ จัดการโต๊ะ</h2>
+                    <div class="tables-summary-pills">
+                        <span class="tables-pill open">เปิดอยู่ ${occupiedTables.length}/${tables.length} โต๊ะ</span>
+                        <span class="tables-pill total">ยอดรวม ${Utils.formatCurrency(grandOpenTotal)}</span>
+                    </div>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                    <button class="primary-btn" onclick="App.openTableDeliveryHistoryModal('all', 'all')" style="display:flex; align-items:center; gap:4px; padding:7px 11px; font-size:12.5px; background:#0f172a;">
+                        <span class="material-symbols-rounded" style="font-size:17px;">history</span> ประวัติย้อนหลัง
                     </button>
-                    <button class="secondary-btn" onclick="App.renderView('customers')" style="display:flex; align-items:center; gap:5px; padding:8px 12px;">
-                        <span class="material-symbols-rounded">contacts</span> ลูกค้า/ประวัติ
+                    <button class="secondary-btn" onclick="App.renderView('customers')" style="display:flex; align-items:center; gap:4px; padding:7px 10px; font-size:12.5px;">
+                        <span class="material-symbols-rounded" style="font-size:17px;">contacts</span> ลูกค้า
                     </button>
                 </div>
             </div>
@@ -7187,52 +7198,62 @@ const App = {
                 ${tables.map(table => {
             const activeBill = table.billId ? parkedBills.find(b => b.id === table.billId) : null;
             const isOccupied = !!activeBill;
-            const customerName = isOccupied ? (activeBill.note || table.name) : 'ว่าง';
-            const itemCount = isOccupied ? activeBill.items.length : 0;
-            const billTotal = isOccupied ? activeBill.items.reduce((s, i) => s + App.calcItemTotal(i), 0) : 0;
-            const miniTallyPreview = isOccupied && activeBill.items.length > 0
-                ? activeBill.items.slice(0, 3).map(it => `${Utils.escapeHTML(it.name)} ${App.formatTableTallyExpression(it)}`).join(' • ')
+            const noteText = isOccupied ? String(activeBill.note || '').trim() : '';
+            const hasDistinctNote = isOccupied && noteText && noteText !== table.name;
+            const itemCount = isOccupied ? (activeBill.items || []).length : 0;
+            const totalPieces = isOccupied ? (activeBill.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0) : 0;
+            const billTotal = isOccupied ? (activeBill.items || []).reduce((s, i) => s + App.calcItemTotal(i), 0) : 0;
+            const miniTallyPreview = isOccupied && (activeBill.items || []).length > 0
+                ? activeBill.items.slice(0, 3).map(it => `${Utils.escapeHTML(it.name)} ×${it.qty}`).join(' • ')
                 : '';
             const openedTimeStr = isOccupied && activeBill.timestamp
                 ? new Date(activeBill.timestamp).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
                 : '';
-            const sittingDur = isOccupied && activeBill.timestamp
-                ? App.formatDurationText(activeBill.timestamp, Date.now())
-                : '';
+
+            if (!isOccupied) {
+                return `
+                    <div class="table-card table-card-v2 empty" onclick="App.handleTableClick(${table.id})">
+                        ${table.id > 4 ? `
+                            <button class="icon-btn dangerous small" style="position:absolute; top:6px; right:6px; padding:2px;" onclick="event.stopPropagation(); App.removeTable(${table.id}, '${table.name}')" title="ลบโต๊ะ">
+                                <span class="material-symbols-rounded" style="font-size:16px;">close</span>
+                            </button>
+                        ` : ''}
+                        <div class="tc-empty-icon">
+                            <span class="material-symbols-rounded">table_restaurant</span>
+                        </div>
+                        <div class="tc-name">${Utils.escapeHTML(table.name)}</div>
+                        <div class="tc-empty-badge">ว่าง • แตะเปิดโต๊ะ</div>
+                    </div>
+                `;
+            }
 
             return `
-                        <div class="table-card ${isOccupied ? 'occupied' : ''}" onclick="App.handleTableClick(${table.id})" style="position:relative; box-sizing:border-box;">
-                            ${!isOccupied && table.id > 4 ? `
-                                <button class="icon-btn dangerous small" style="position:absolute; top:5px; right:5px; padding:2px;" onclick="event.stopPropagation(); App.removeTable(${table.id}, '${table.name}')" title="ลบโต๊ะ">
-                                    <span class="material-symbols-rounded" style="font-size:16px;">close</span>
-                                </button>
-                            ` : ''}
-                            <div style="font-size: 20px; font-weight: bold; margin-bottom: 4px;">${table.name}</div>
-                            <div style="font-size: 14px; color: ${isOccupied ? 'var(--primary-color)' : '#999'}; margin-bottom: 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%;">
-                                ${Utils.escapeHTML(customerName)}
-                            </div>
-                            ${isOccupied ? `
-                                <div style="font-size:11px; color:#047857; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:99px; padding:2px 8px; margin-bottom:5px; font-weight:700;">
-                                    🟢 เริ่ม ${openedTimeStr} น. (${sittingDur})
-                                </div>
-                                ${miniTallyPreview ? `<div style="font-size: 11px; color:#5c4b37; background:#fffdf5; border:1px dashed #d4c5a9; border-radius:6px; padding:3px 6px; margin-bottom:5px; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📝 ${miniTallyPreview}</div>` : ''}
-                                <div style="font-size: 13px; margin-bottom: 5px; color:#555;">${itemCount} รายการ</div>
-                                <div style="font-size: 16px; font-weight: bold; color: var(--danger-color);">${Utils.formatCurrency(billTotal)}</div>
-                                <div style="margin-top: 5px; display: flex; justify-content: center;" onclick="event.stopPropagation()">
-                                    <button class="icon-btn small" onclick="App.editTableName(${table.id}, '${Utils.escapeHTML(activeBill.note || '')}')" title="เปลี่ยนชื่อลูกค้า" style="padding:2px;">
-                                        <span class="material-symbols-rounded" style="font-size: 16px;">edit</span>
-                                    </button>
-                                </div>
-                            ` : `
-                                <div style="font-size: 13px; color: #ccc;">กดเพื่อเปิดโต๊ะ</div>
-                            `}
+                <div class="table-card table-card-v2 occupied" onclick="App.handleTableClick(${table.id})">
+                    <div class="tc-occ-header">
+                        <div class="tc-occ-title">
+                            <span class="tc-dot"></span>
+                            <span>${Utils.escapeHTML(table.name)}</span>
                         </div>
-                    `;
+                        <button type="button" class="tc-edit-btn" onclick="event.stopPropagation(); App.editTableName(${table.id}, '${Utils.escapeHTML(activeBill.note || '')}')" title="เปลี่ยนชื่อลูกค้า/โต๊ะ">
+                            <span class="material-symbols-rounded" style="font-size:15px;">edit</span>
+                        </button>
+                    </div>
+                    <div class="tc-occ-body">
+                        ${hasDistinctNote ? `<div class="tc-customer-name">👤 ${Utils.escapeHTML(noteText)}</div>` : ''}
+                        <div class="tc-total-amount">${Utils.formatCurrency(billTotal)}</div>
+                        <div class="tc-meta-row">
+                            <span class="tc-count-chip">${itemCount} รายการ (${totalPieces})</span>
+                            <span class="tc-time-chip">🕒 ${openedTimeStr}</span>
+                        </div>
+                        <div class="tc-preview-box">${miniTallyPreview || 'ยังไม่ได้จดรายการ'}</div>
+                    </div>
+                </div>
+            `;
         }).join('')}
                 <!-- Add New Table Button inside the grid -->
-                <div class="table-card" style="border: 2px dashed #ccc; background: transparent; display:flex; flex-direction:column; justify-content:center; align-items:center; cursor:pointer; box-sizing:border-box; padding:15px;" onclick="App.addNewTable()">
-                    <span class="material-symbols-rounded" style="font-size:36px; color:#ccc; margin-bottom:5px;">add_circle</span>
-                    <span style="color:#888; font-weight:bold; font-size:14px;">เพิ่มโต๊ะใหม่</span>
+                <div class="table-card table-card-v2 add-new" onclick="App.addNewTable()">
+                    <span class="material-symbols-rounded" style="font-size:32px; color:#94a3b8; margin-bottom:4px;">add_circle</span>
+                    <span style="color:#64748b; font-weight:800; font-size:13.5px;">เพิ่มโต๊ะใหม่</span>
                 </div>
             </div>
 
@@ -9032,12 +9053,18 @@ const App = {
                 </div>
 
                 <!-- Action Buttons -->
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
-                    <button type="button" class="primary-btn" onclick="App.showTableReceiptModal('${table.id}')" style="background:#15803d; display:flex; align-items:center; justify-content:center; gap:6px; padding:12px; font-size:15px;">
-                        <span class="material-symbols-rounded">receipt_long</span> ยืนยัน / ใบเสร็จ / พิมพ์-รูปภาพ
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+                    <button type="button" class="primary-btn" onclick="App.openSplitTableBillModal('${table.id}')" style="background:#7c3aed; display:flex; align-items:center; justify-content:center; gap:5px; padding:11px 8px; font-size:14px; font-weight:800;">
+                        <span class="material-symbols-rounded" style="font-size:19px;">call_split</span> แยกจ่ายตามสั่ง
                     </button>
-                    <button type="button" class="primary-btn" onclick="App.checkoutTableDirectly('${table.id}')" style="background:#0284c7; display:flex; align-items:center; justify-content:center; gap:6px; padding:12px; font-size:15px;">
-                        <span class="material-symbols-rounded">payments</span> ${isDelivery ? 'รับเงิน / ปิดบิลส่ง' : 'รับเงิน / เช็คบิลปิดโต๊ะ'}
+                    <button type="button" class="primary-btn" onclick="App.checkoutTableDirectly('${table.id}')" style="background:#0284c7; display:flex; align-items:center; justify-content:center; gap:5px; padding:11px 8px; font-size:14px; font-weight:800;">
+                        <span class="material-symbols-rounded" style="font-size:19px;">payments</span> ${isDelivery ? 'รับเงิน / ปิดบิล' : 'เช็คบิลปิดโต๊ะ'}
+                    </button>
+                </div>
+
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                    <button type="button" class="primary-btn" onclick="App.showTableReceiptModal('${table.id}')" style="flex:1; background:#15803d; display:flex; align-items:center; justify-content:center; gap:5px; padding:10px; font-size:13.5px;">
+                        <span class="material-symbols-rounded" style="font-size:18px;">receipt_long</span> ใบเสร็จ / พิมพ์-รูปภาพ
                     </button>
                 </div>
 
@@ -9341,6 +9368,199 @@ const App = {
         App.renderCart();
         App.renderView('pos');
         if (window.innerWidth <= 1024) App.toggleMobileCart(true);
+    },
+
+    openSplitTableBillModal: (tableId) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const items = bill.items || [];
+        if (items.length === 0) {
+            App.alert('ยังไม่มีรายการอาหาร/เครื่องดื่มในโต๊ะนี้');
+            return;
+        }
+
+        const overlay = document.getElementById('modal-overlay');
+        const modal = document.getElementById('table-detail-modal');
+        if (!overlay || !modal) return;
+
+        const splitQty = items.map(() => 0);
+        const tableTitle = bill.note || table.name;
+        const fullTotal = items.reduce((sum, it) => sum + App.calcItemTotal(it), 0);
+
+        const renderSplitUi = () => {
+            const splitTotal = items.reduce((sum, it, i) => sum + ((Number(it.price) || 0) * splitQty[i]), 0);
+            const remainTotal = Math.max(0, fullTotal - splitTotal);
+            const splitPieces = splitQty.reduce((s, q) => s + q, 0);
+
+            modal.innerHTML = `
+                <div class="table-pad-header">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:12px; font-weight:700; color:#7c3aed;">✂️ แยกจ่ายตามสั่ง</div>
+                        <div style="font-size:18px; font-weight:900; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${Utils.escapeHTML(tableTitle)}</div>
+                    </div>
+                    <button type="button" class="icon-btn" id="split-back-btn" title="กลับหน้าโต๊ะ" style="background:#fff; border:1px solid #d4c5a9; border-radius:50%; width:36px; height:36px;">
+                        <span class="material-symbols-rounded">arrow_back</span>
+                    </button>
+                </div>
+
+                <div class="table-pad-body">
+                    <div class="tally-sheet-hint" style="background:#f5f3ff; color:#5b21b6;">
+                        เลือกรายการและจำนวนที่ลูกค้าคนนี้จะจ่ายแยก (ส่วนที่เหลือจะยังอยู่บนโต๊ะ)
+                    </div>
+
+                    <div class="handwritten-sheet" style="padding:6px;">
+                        ${items.map((item, idx) => {
+                            const maxQ = Number(item.qty) || 0;
+                            const selQ = splitQty[idx];
+                            const unitLabel = item.unitLabel || item.unit || 'ชิ้น';
+                            const subAmt = (Number(item.price) || 0) * selQ;
+                            return `
+                                <div class="split-item-row ${selQ > 0 ? 'selected' : ''}">
+                                    <div style="flex:1; min-width:0;">
+                                        <div style="font-size:14.5px; font-weight:800; color:#0f172a;">${idx + 1}. ${Utils.escapeHTML(item.name)}</div>
+                                        <div style="font-size:12px; color:#64748b;">
+                                            มี ${maxQ} ${Utils.escapeHTML(unitLabel)} • @${Utils.formatCurrency(item.price)}
+                                            ${selQ > 0 ? ` • <strong style="color:#7c3aed;">จ่าย ${Utils.formatCurrency(subAmt)}</strong>` : ''}
+                                        </div>
+                                    </div>
+                                    <div class="split-stepper">
+                                        <button type="button" class="split-btn minus" data-split-dec="${idx}" ${selQ <= 0 ? 'disabled' : ''}>−</button>
+                                        <span class="split-val">${selQ}</span>
+                                        <button type="button" class="split-btn plus" data-split-inc="${idx}" ${selQ >= maxQ ? 'disabled' : ''}>+</button>
+                                        <button type="button" class="split-btn all" data-split-all="${idx}">${selQ === maxQ ? 'ล้าง' : 'หมด'}</button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <div class="split-summary-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                            <span style="font-size:13px; font-weight:700; color:#5b21b6;">ยอดแยกจ่ายรอบนี้ (${splitPieces} ชิ้น)</span>
+                            <span style="font-size:26px; font-weight:900; color:#6d28d9;">${Utils.formatCurrency(splitTotal)}</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:12.5px; color:#64748b; border-top:1px dashed #ddd6fe; padding-top:5px;">
+                            <span>ยอดคงเหลือบนโต๊ะนี้</span>
+                            <strong>${Utils.formatCurrency(remainTotal)}</strong>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 1fr 2fr; gap:8px;">
+                        <button type="button" class="secondary-btn" id="split-cancel-btn" style="padding:12px;">ยกเลิก</button>
+                        <button type="button" class="primary-btn" id="split-pay-btn" ${splitPieces <= 0 ? 'disabled' : ''} style="background:${splitPieces > 0 ? '#16a34a' : '#94a3b8'}; padding:12px; font-size:15px; font-weight:900; display:flex; align-items:center; justify-content:center; gap:6px;">
+                            <span class="material-symbols-rounded">payments</span>
+                            รับเงินแยก (${Utils.formatCurrency(splitTotal)})
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            modal.querySelector('#split-back-btn')?.addEventListener('click', () => App.showTableDetailsModal(table, bill));
+            modal.querySelector('#split-cancel-btn')?.addEventListener('click', () => App.showTableDetailsModal(table, bill));
+
+            modal.querySelectorAll('[data-split-dec]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const i = Number(btn.getAttribute('data-split-dec'));
+                    if (splitQty[i] > 0) { splitQty[i]--; renderSplitUi(); }
+                });
+            });
+            modal.querySelectorAll('[data-split-inc]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const i = Number(btn.getAttribute('data-split-inc'));
+                    const maxQ = Number(items[i].qty) || 0;
+                    if (splitQty[i] < maxQ) { splitQty[i]++; renderSplitUi(); }
+                });
+            });
+            modal.querySelectorAll('[data-split-all]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const i = Number(btn.getAttribute('data-split-all'));
+                    const maxQ = Number(items[i].qty) || 0;
+                    splitQty[i] = splitQty[i] === maxQ ? 0 : maxQ;
+                    renderSplitUi();
+                });
+            });
+            modal.querySelector('#split-pay-btn')?.addEventListener('click', () => {
+                App.confirmSplitTablePayment(table.id, splitQty);
+            });
+        };
+
+        overlay.classList.remove('hidden');
+        modal.classList.remove('hidden');
+        renderSplitUi();
+    },
+
+    confirmSplitTablePayment: async (tableId, splitQtyList) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const items = bill.items || [];
+
+        const selectedItems = [];
+        let allSelected = true;
+
+        items.forEach((item, idx) => {
+            const payQ = Math.min(Number(item.qty) || 0, Math.max(0, Number(splitQtyList[idx]) || 0));
+            if (payQ < (Number(item.qty) || 0)) allSelected = false;
+            if (payQ > 0) {
+                selectedItems.push({
+                    ...JSON.parse(JSON.stringify(item)),
+                    qty: payQ,
+                    originalQty: payQ
+                });
+            }
+        });
+
+        if (selectedItems.length === 0) return;
+
+        // If user selected every item on the table, run normal full table checkout
+        if (allSelected) {
+            await App.checkoutTableDirectly(tableId);
+            return;
+        }
+
+        if (!await App.safeReplaceCart()) return;
+
+        // Save undo snapshot & deduct paid items from table bill while keeping table open
+        App._pushTableUndo(table.id, bill, 'แยกจ่ายตามสั่ง');
+        const now = Date.now();
+        for (let i = items.length - 1; i >= 0; i--) {
+            const payQ = Math.min(Number(items[i].qty) || 0, Math.max(0, Number(splitQtyList[i]) || 0));
+            if (payQ <= 0) continue;
+            const item = items[i];
+            App.normalizeTableItemAdditions(item, bill.timestamp);
+            let diff = payQ;
+            for (let k = item.additions.length - 1; k >= 0 && diff > 0; k--) {
+                const entry = item.additions[k];
+                if (entry.deleted) continue;
+                const eq = Number(entry.qty) || 0;
+                if (eq <= diff) {
+                    entry.deleted = true;
+                    entry.deletedAt = now;
+                    diff -= eq;
+                } else {
+                    entry.qty = eq - diff;
+                    diff = 0;
+                }
+            }
+            item.qty = item.additions.filter(e => !e.deleted).reduce((s, e) => s + (Number(e.qty) || 0), 0);
+            if (item.qty <= 0) {
+                items.splice(i, 1);
+            }
+        }
+        App._saveTableBillSession(table.id, bill);
+
+        // Load ONLY the split items into POS cart as a standalone payment (does not close the table)
+        App.state.cart = selectedItems;
+        App.state.activeBill = null;
+        App.closeModals();
+        App.renderCart();
+        App.renderView('pos');
+
+        const total = App.state.cart.reduce((sum, item) => sum + App.calcItemTotal(item), 0);
+        if (total > 0) {
+            App.showPaymentModal();
+        }
     },
 
     checkoutTableDirectly: async (tableId) => {
