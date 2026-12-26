@@ -1155,6 +1155,7 @@ const App = {
             const current = App.VERSION.split(' ')[0];
             if (remote.version && remote.version !== current) {
                 const url = new URL(window.location.href);
+                if (url.searchParams.get('v') === remote.version) return;
                 url.searchParams.set('v', remote.version);
                 window.location.replace(url.toString());
             }
