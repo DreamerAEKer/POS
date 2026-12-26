@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.95 (26/12/2026)', // Table item nicknames (preserve stock name), instant search-to-pin, promote custom item to stock
+    VERSION: '0.99.96 (26/12/2026)', // Adaptive auto-shrinking quick-key pad height as table items grow
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -8797,7 +8797,7 @@ const App = {
 
         const state = App._tablePadState && String(App._tablePadState.tableId) === String(table.id)
             ? App._tablePadState
-            : (App._tablePadState = { tableId: table.id, expandedTimeRows: {}, calculatedRows: {}, allCalculated: false, quickSearch: '', pendingCartItems: null, editKeysMode: false, showDeliveryDetailsForm: false, showQuickBar: (bill.items || []).length === 0, lastFlashedRowIdx: -1, lastUndoNotice: '' });
+            : (App._tablePadState = { tableId: table.id, expandedTimeRows: {}, calculatedRows: {}, allCalculated: false, quickSearch: '', pendingCartItems: null, editKeysMode: false, showDeliveryDetailsForm: false, showQuickBar: true, lastFlashedRowIdx: -1, lastUndoNotice: '' });
 
         const undoStack = App._tableUndoStacks[String(table.id)] || [];
         const undoCount = undoStack.length;
@@ -9129,7 +9129,7 @@ const App = {
                         </div>
                     ` : ''}
 
-                    <div id="tp-quick-chips-container" class="table-quick-chips">
+                    <div id="tp-quick-chips-container" class="table-quick-chips ${items.length >= 4 ? 'pad-compact-1' : (items.length >= 2 ? 'pad-compact-2' : '')}">
                         ${App._renderTableQuickChipsHtml(table.id, state.quickSearch, bill)}
                     </div>
 
