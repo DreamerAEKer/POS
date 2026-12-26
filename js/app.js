@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.2 (26/12/2026)', // Compact, glanceable table bill history cards for Sunmi V3
+    VERSION: '1.0.3 (26/12/2026)', // Simplified table pad, all-in-one row edit sheet, cleaner history cards, in-place table bill history editing
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -8162,6 +8162,77 @@ const App = {
         await App.alert(`บันทึก "${newProd.name}" เข้าสต็อกเรียบร้อยแล้ว!\nตอนเช็คบิลระบบจะตัดสต็อกให้อัตโนมัติ (ติดลบได้หากยังไม่เติมสต็อก) และคุณสามารถไปเติมบาร์โค้ด/ต้นทุนในหน้าสต็อกได้ทุกเมื่อครับ`);
     },
 
+    saveTableRowAllEdits: async (tableId, itemIndex, newShortName, newPriceVal, newQtyVal) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const item = bill.items[itemIndex];
+        if (!item) return;
+
+        const newQty = Math.floor(Number(newQtyVal));
+        const newPrice = Number(newPriceVal);
+        if (Number.isNaN(newQty)) return;
+        if (newQty <= 0) {
+            App.closeTableRowActionSheet();
+            await App.deleteTableItemFromPad(tableId, itemIndex);
+            return;
+        }
+
+        App._pushTableUndo(table.id, bill, `แก้ไข ${App.getTableDisplayName(item)}`);
+        App.playScanFeedback(true);
+
+        // 1. Update Nickname (without touching real stock product name)
+        const trimmedNick = String(newShortName || '').trim();
+        const settings = DB.getSettings();
+        const nickMap = { ...(settings.tableProductNicknames || {}) };
+        if (trimmedNick && trimmedNick !== item.name) {
+            item.shortName = trimmedNick;
+            if (item.id) nickMap[String(item.id)] = trimmedNick;
+        } else {
+            delete item.shortName;
+            if (item.id) delete nickMap[String(item.id)];
+        }
+        await DB.saveSettings({ tableProductNicknames: nickMap });
+
+        // 2. Update Price
+        if (!Number.isNaN(newPrice) && newPrice >= 0) {
+            item.price = newPrice;
+        }
+
+        // 3. Update Exact Total Quantity
+        App.normalizeTableItemAdditions(item, bill.timestamp);
+        const currentQty = Number(item.qty) || 0;
+        if (newQty !== currentQty) {
+            const now = Date.now();
+            const unitLabel = item.unitLabel || item.unit || '';
+            if (newQty > currentQty) {
+                item.additions.push({ qty: newQty - currentQty, at: now, unit: unitLabel, deleted: false, deletedAt: null });
+            } else {
+                let diff = currentQty - newQty;
+                for (let k = item.additions.length - 1; k >= 0 && diff > 0; k--) {
+                    const entry = item.additions[k];
+                    if (entry.deleted) continue;
+                    const eq = Number(entry.qty) || 0;
+                    if (eq <= diff) {
+                        entry.deleted = true;
+                        entry.deletedAt = now;
+                        diff -= eq;
+                    } else {
+                        entry.qty = eq - diff;
+                        diff = 0;
+                    }
+                }
+            }
+            item.qty = item.additions.filter(e => !e.deleted).reduce((sum, e) => sum + (Number(e.qty) || 0), 0);
+        }
+
+        App._tablePadState ||= { tableId: table.id, expandedTimeRows: {}, calculatedRows: {} };
+        App._tablePadState.lastFlashedRowIdx = itemIndex;
+        App._saveTableBillSession(table.id, bill);
+        App.closeTableRowActionSheet();
+        App.showTableDetailsModal(table, bill);
+    },
+
     openTableRowActionSheet: (tableId, itemIndex) => {
         App.closeTableRowActionSheet();
         const session = App._ensureTableBillSession(tableId);
@@ -8172,8 +8243,6 @@ const App = {
 
         App.normalizeTableItemAdditions(item, bill.timestamp);
         const unitLabel = item.unitLabel || item.unit || 'ชิ้น';
-        const tallyExpr = App.formatTableTallyExpression(item);
-        const lineTotal = App.calcItemTotal(item);
         const dispName = App.getTableDisplayName(item);
         const stockProd = (App.state.products || []).find(p => String(p.id) === String(item.id));
         const modal = document.getElementById('table-detail-modal');
@@ -8186,45 +8255,43 @@ const App = {
             <div class="tally-action-sheet" onclick="event.stopPropagation()">
                 <div class="tally-action-sheet-header">
                     <div style="min-width:0; flex:1;">
-                        <div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.2;">${Utils.escapeHTML(dispName)}</div>
-                        ${stockProd && stockProd.name !== dispName ? `<div style="font-size:11.5px; color:#64748b; margin-top:2px;">📦 สต็อก: ${Utils.escapeHTML(stockProd.name)} (คงเหลือ ${stockProd.stock ?? 0})</div>` : (stockProd ? `<div style="font-size:11.5px; color:#047857; margin-top:2px;">📦 เชื่อมสต็อกแล้ว (คงเหลือ ${stockProd.stock ?? 0})</div>` : `<div style="font-size:11.5px; color:#d97706; margin-top:2px;">✏️ รายการคีย์เฉพาะหน้า (ยังไม่ผูกสต็อก)</div>`)}
-                        <div style="font-size:13px; color:#64748b; margin-top:3px;">
-                            รอยจด: <strong style="color:#b45309;">${Utils.escapeHTML(tallyExpr)}</strong>
-                            • รวม <strong>${item.qty} ${Utils.escapeHTML(unitLabel)}</strong> = <strong style="color:#15803d;">${Utils.formatCurrency(lineTotal)}</strong>
-                        </div>
+                        <div style="font-size:16px; font-weight:900; color:#0f172a; line-height:1.2;">✏️ แก้ไขรายการ</div>
+                        ${stockProd ? `<div style="font-size:11.5px; color:#047857; margin-top:2px;">📦 สต็อก: ${Utils.escapeHTML(stockProd.name)} (เหลือ ${stockProd.stock ?? 0})</div>` : `<div style="font-size:11.5px; color:#d97706; margin-top:2px;">✏️ คีย์เฉพาะหน้า (ยังไม่ผูกสต็อก)</div>`}
                     </div>
                     <button type="button" class="icon-btn" onclick="App.closeTableRowActionSheet()" style="width:34px; height:34px; border-radius:50%; background:#f1f5f9;">
                         <span class="material-symbols-rounded" style="font-size:20px;">close</span>
                     </button>
                 </div>
 
-                <div style="font-size:12px; font-weight:800; color:#64748b; margin-bottom:6px;">แก้ไขจำนวนรวมทั้งหมด (${Utils.escapeHTML(unitLabel)})</div>
+                <div style="display:grid; grid-template-columns: 1.6fr 1fr; gap:8px; margin-bottom:10px;">
+                    <div>
+                        <label style="font-size:11.5px; font-weight:800; color:#64748b; display:block; margin-bottom:3px;">ชื่อเรียกบนโต๊ะ (ไม่แก้ชื่อสต็อก)</label>
+                        <input type="text" id="tally-edit-nick" value="${Utils.escapeHTML(dispName)}" style="width:100%; padding:8px 10px; font-size:14.5px; font-weight:800; border:1.5px solid #cbd5e1; border-radius:10px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="font-size:11.5px; font-weight:800; color:#64748b; display:block; margin-bottom:3px;">ราคา/${Utils.escapeHTML(unitLabel)}</label>
+                        <input type="number" id="tally-edit-price" min="0" step="1" inputmode="decimal" value="${Number(item.price) || 0}" style="width:100%; padding:8px 10px; font-size:14.5px; font-weight:800; border:1.5px solid #cbd5e1; border-radius:10px; box-sizing:border-box; text-align:right;">
+                    </div>
+                </div>
+
+                <div style="font-size:11.5px; font-weight:800; color:#64748b; margin-bottom:5px;">จำนวนรวมทั้งหมด (${Utils.escapeHTML(unitLabel)})</div>
                 <div class="tally-stepper-row">
                     <button type="button" class="tally-stepper-btn minus" id="tally-step-minus" aria-label="ลดจำนวน">−</button>
                     <input type="number" id="tally-step-input" class="tally-stepper-input" min="0" step="1" inputmode="numeric" value="${item.qty}">
                     <button type="button" class="tally-stepper-btn plus" id="tally-step-plus" aria-label="เพิ่มจำนวน">+</button>
                 </div>
-                <button type="button" id="tally-step-save" class="primary-btn" style="width:100%; margin-top:8px; min-height:42px; font-size:15px; font-weight:800; background:#15803d; display:flex; align-items:center; justify-content:center; gap:6px;">
+                <button type="button" id="tally-step-save" class="primary-btn" style="width:100%; margin-top:10px; min-height:44px; font-size:15px; font-weight:900; background:#15803d; display:flex; align-items:center; justify-content:center; gap:6px;">
                     <span class="material-symbols-rounded" style="font-size:20px;">check_circle</span>
-                    บันทึกจำนวนรวมใหม่
+                    บันทึกการแก้ไข
                 </button>
 
-                <div style="font-size:12px; font-weight:800; color:#64748b; margin:12px 0 6px;">จัดการเพิ่มเติม</div>
-                <div class="tally-sheet-actions">
-                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.editTableItemNickname('${table.id}', ${itemIndex})">
-                        <span class="material-symbols-rounded" style="color:#0891b2;">badge</span>
-                        <span>ตั้งชื่อย่อ / ชื่อเรียกบนโต๊ะ (ไม่เปลี่ยนชื่อสต็อก)</span>
-                    </button>
+                <div class="tally-sheet-actions" style="margin-top:10px;">
                     ${!stockProd ? `
                         <button type="button" class="tally-sheet-action-item" style="background:#fffbeb; border-color:#fcd34d; color:#92400e;" onclick="App.closeTableRowActionSheet(); App.promoteCustomTableItemToStock('${table.id}', ${itemIndex})">
                             <span class="material-symbols-rounded" style="color:#d97706;">inventory_2</span>
                             <span>บันทึกเข้าสต็อกสินค้า (ไปเติมข้อมูลภายหลังได้)</span>
                         </button>
                     ` : ''}
-                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.updateTableItemPrice('${table.id}', ${itemIndex})">
-                        <span class="material-symbols-rounded" style="color:#2563eb;">sell</span>
-                        <span>แก้ไขราคาต่อหน่วย (ปัจจุบัน ${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})</span>
-                    </button>
                     <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.toggleTableRowTimeLog('${table.id}', ${itemIndex})">
                         <span class="material-symbols-rounded" style="color:#7c3aed;">schedule</span>
                         <span>ดู / ซ่อนประวัติเวลาสั่งและลบรายครั้ง</span>
@@ -8239,29 +8306,29 @@ const App = {
         sheet.addEventListener('click', () => App.closeTableRowActionSheet());
         modal.appendChild(sheet);
 
+        const nickInput = sheet.querySelector('#tally-edit-nick');
+        const priceInput = sheet.querySelector('#tally-edit-price');
         const qtyInput = sheet.querySelector('#tally-step-input');
         const minusBtn = sheet.querySelector('#tally-step-minus');
         const plusBtn = sheet.querySelector('#tally-step-plus');
         const saveBtn = sheet.querySelector('#tally-step-save');
 
+        const doSave = () => App.saveTableRowAllEdits(table.id, itemIndex, nickInput.value, priceInput.value, qtyInput.value);
+
         minusBtn?.addEventListener('click', () => {
-            const val = Math.max(0, (parseInt(qtyInput.value, 10) || 0) - 1);
-            qtyInput.value = val;
+            qtyInput.value = Math.max(0, (parseInt(qtyInput.value, 10) || 0) - 1);
         });
         plusBtn?.addEventListener('click', () => {
-            const val = Math.max(0, (parseInt(qtyInput.value, 10) || 0) + 1);
-            qtyInput.value = val;
+            qtyInput.value = Math.max(0, (parseInt(qtyInput.value, 10) || 0) + 1);
         });
         qtyInput?.addEventListener('focus', () => qtyInput.select());
-        qtyInput?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                App.setTableItemExactQty(table.id, itemIndex, qtyInput.value);
-            }
+        priceInput?.addEventListener('focus', () => priceInput.select());
+        [nickInput, priceInput, qtyInput].forEach(el => {
+            el?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); doSave(); }
+            });
         });
-        saveBtn?.addEventListener('click', () => {
-            App.setTableItemExactQty(table.id, itemIndex, qtyInput.value);
-        });
+        saveBtn?.addEventListener('click', doSave);
     },
 
     _bindTableRowInteractions: (modal, tableId) => {
@@ -9021,7 +9088,7 @@ const App = {
                             </div>
                             <div class="tally-item-sub">
                                 <span class="tally-unit-price">@${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)}</span>
-                                ${isCalcShown ? `<span class="tally-inline-calc">• ${item.qty} ${Utils.escapeHTML(unitLabel)} = <strong>${Utils.formatCurrency(lineTotal)}</strong></span>` : ''}
+                                <span class="tally-inline-calc">• ${item.qty} ${Utils.escapeHTML(unitLabel)} = <strong>${Utils.formatCurrency(lineTotal)}</strong></span>
                             </div>
                         </div>
                         <button type="button" class="tally-expr-btn tally-expr-compact" data-no-row-tap="1" onclick="App.toggleTableRowTimeLog('${table.id}', ${idx})" title="แตะเพื่อดูประวัติเวลาที่สั่งเพิ่มและเวลาที่ลบ">
@@ -9119,10 +9186,6 @@ const App = {
                         <span class="material-symbols-rounded" style="font-size:18px;">${state.showQuickBar ? 'expand_less' : 'add_circle'}</span>
                         <span>${state.showQuickBar ? 'ซ่อนแผงปุ่มคีย์ด่วน' : 'เพิ่มรายการใหม่ / ปุ่มคีย์ด่วน'}</span>
                     </button>
-                    <button type="button" class="tally-calc-btn ${state.allCalculated ? 'calculated' : ''}" onclick="App.calculateAllTableRows('${table.id}')">
-                        <span class="material-symbols-rounded" style="font-size:16px;">calculate</span>
-                        ${state.allCalculated ? 'ซ่อนยอดแถว' : 'แสดงยอดทุกแถว'}
-                    </button>
                 </div>
 
                 <!-- Soundboard / Effect Key Pad for Table & Delivery Products -->
@@ -9212,11 +9275,8 @@ const App = {
                     </button>
                 </div>
 
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="secondary-btn" onclick="App.loadTableAndGoToPos('${table.id}')" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; font-size:13px;">
-                        <span class="material-symbols-rounded" style="font-size:18px;">storefront</span> หน้าขาย
-                    </button>
-                    <button type="button" class="secondary-btn" onclick="App.openTableDeliveryHistoryModal('${isDelivery ? 'delivery' : 'table'}', 'all')" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; font-size:13px; color:#0f172a; border-color:#cbd5e1;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                    <button type="button" class="secondary-btn" onclick="App.openTableDeliveryHistoryModal('${isDelivery ? 'delivery' : 'table'}', 'all')" style="display:flex; align-items:center; justify-content:center; gap:5px; font-size:13px; color:#0f172a; border-color:#cbd5e1;">
                         <span class="material-symbols-rounded" style="font-size:18px;">history</span> ประวัติบิล
                     </button>
                     <button type="button" class="secondary-btn" onclick="${isDelivery ? `App.cancelDeliveryBill('${bill.id}')` : `App.cancelTableBill('${table.id}')`}" style="color:#c62828; border-color:#ef9a9a; display:flex; align-items:center; justify-content:center; gap:4px; font-size:13px;">
@@ -9941,18 +10001,116 @@ const App = {
             }
         }
 
-        // Otherwise load the completed sale into POS Edit Mode
-        if (typeof App.editBill === 'function') {
-            App.closeModals();
-            await App.editBill(rec.id);
+        // Otherwise open in-place Table History Bill Editor (stays on table UI, no jump to POS)
+        App.openEditClosedTableBillModal(rec.id);
+    },
+
+    openEditClosedTableBillModal: (recordId) => {
+        const sales = DB.getSales ? DB.getSales() : [];
+        const saleIdx = sales.findIndex(s => String(s.billId || s.id) === String(recordId));
+        if (saleIdx < 0) {
+            App.viewHistoryBillDetail(recordId);
             return;
         }
-        if (typeof App.showBillDetailByID === 'function') {
-            App.closeModals();
-            App.showBillDetailByID(rec.id);
-            return;
-        }
-        App.viewHistoryBillDetail(recordId);
+        const sale = sales[saleIdx];
+        const workingItems = JSON.parse(JSON.stringify(sale.items || []));
+        let workingNote = sale.note || sale.customerSnapshot?.name || sale.tableName || 'บิลโต๊ะ';
+
+        const overlay = document.getElementById('modal-overlay');
+        const modal = document.getElementById('table-detail-modal');
+        if (!overlay || !modal) return;
+
+        const renderEditor = () => {
+            const newTotal = workingItems.reduce((sum, it) => sum + ((Number(it.price) || 0) * (Number(it.qty) || 0)), 0);
+            modal.innerHTML = `
+                <div class="table-pad-header">
+                    <div style="flex:1; min-width:0;">
+                        <div style="font-size:11.5px; font-weight:800; color:#1d4ed8;">✏️ แก้ไขบิลย้อนหลัง #${Utils.escapeHTML(recordId)}</div>
+                        <input type="text" id="hist-edit-note" value="${Utils.escapeHTML(workingNote)}" class="table-pad-name-input" style="font-size:16px; margin-top:2px;">
+                    </div>
+                    <button type="button" class="icon-btn" id="hist-edit-back" style="background:#fff; border:1px solid #cbd5e1; border-radius:50%; width:36px; height:36px;">
+                        <span class="material-symbols-rounded">arrow_back</span>
+                    </button>
+                </div>
+                <div class="table-pad-body">
+                    <div class="handwritten-sheet" style="padding:6px;">
+                        ${workingItems.length > 0 ? workingItems.map((it, idx) => `
+                            <div class="split-item-row">
+                                <div style="flex:1; min-width:0;">
+                                    <div style="font-size:14.5px; font-weight:800; color:#0f172a;">${Utils.escapeHTML(App.getTableDisplayName(it))}</div>
+                                    <div style="display:flex; align-items:center; gap:6px; margin-top:3px;">
+                                        <span style="font-size:12px; color:#64748b;">ราคา:</span>
+                                        <input type="number" data-hprice="${idx}" value="${Number(it.price) || 0}" min="0" style="width:72px; padding:3px 6px; font-size:13px; font-weight:800; border:1px solid #cbd5e1; border-radius:6px; text-align:right;">
+                                    </div>
+                                </div>
+                                <div class="split-stepper">
+                                    <button type="button" class="split-btn minus" data-hdec="${idx}">−</button>
+                                    <span class="split-val">${it.qty}</span>
+                                    <button type="button" class="split-btn plus" data-hinc="${idx}">+</button>
+                                </div>
+                            </div>
+                        `).join('') : '<div style="text-align:center; padding:18px; color:#94a3b8;">ไม่มีรายการในบิลนี้</div>'}
+                    </div>
+
+                    <div style="background:#eff6ff; border:2px solid #3b82f6; border-radius:12px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <span style="font-size:15px; font-weight:800; color:#1e40af;">ยอดรวมใหม่</span>
+                        <span style="font-size:26px; font-weight:900; color:#1d4ed8;">${Utils.formatCurrency(newTotal)}</span>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 1fr 2fr; gap:8px;">
+                        <button type="button" class="secondary-btn" id="hist-edit-cancel" style="padding:11px;">ยกเลิก</button>
+                        <button type="button" class="primary-btn" id="hist-edit-save" style="background:#15803d; padding:11px; font-size:15px; font-weight:900; display:flex; align-items:center; justify-content:center; gap:5px;">
+                            <span class="material-symbols-rounded">save</span> บันทึกการแก้ไขบิล
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            const goBack = () => {
+                const st = App._historyModalState || { filterType: 'table', dateFilter: 'all', customDate: '', searchQuery: '' };
+                App.openTableDeliveryHistoryModal(st.filterType, st.dateFilter, st.customDate, st.searchQuery);
+            };
+            modal.querySelector('#hist-edit-back')?.addEventListener('click', goBack);
+            modal.querySelector('#hist-edit-cancel')?.addEventListener('click', goBack);
+            modal.querySelector('#hist-edit-note')?.addEventListener('input', (e) => { workingNote = e.target.value; });
+            modal.querySelectorAll('[data-hprice]').forEach(inp => {
+                inp.addEventListener('change', (e) => {
+                    const i = Number(inp.getAttribute('data-hprice'));
+                    workingItems[i].price = Math.max(0, Number(e.target.value) || 0);
+                    renderEditor();
+                });
+            });
+            modal.querySelectorAll('[data-hdec]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const i = Number(btn.getAttribute('data-hdec'));
+                    if (workingItems[i].qty > 1) workingItems[i].qty--;
+                    else workingItems.splice(i, 1);
+                    renderEditor();
+                });
+            });
+            modal.querySelectorAll('[data-hinc]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const i = Number(btn.getAttribute('data-hinc'));
+                    workingItems[i].qty = (Number(workingItems[i].qty) || 0) + 1;
+                    renderEditor();
+                });
+            });
+            modal.querySelector('#hist-edit-save')?.addEventListener('click', async () => {
+                const updatedTotal = workingItems.reduce((sum, it) => sum + ((Number(it.price) || 0) * (Number(it.qty) || 0)), 0);
+                sale.items = workingItems.map(it => ({ ...it, finalLineTotal: (Number(it.price) || 0) * (Number(it.qty) || 0) }));
+                sale.total = updatedTotal;
+                sale.note = workingNote;
+                if (sale.customerSnapshot) sale.customerSnapshot.name = workingNote;
+                if (typeof DB.saveSales === 'function') await DB.saveSales(sales);
+                else localStorage.setItem('pos_sales', JSON.stringify(sales));
+                App.playScanFeedback(true);
+                goBack();
+            });
+        };
+
+        overlay.classList.remove('hidden');
+        modal.classList.remove('hidden');
+        renderEditor();
     },
 
     openTableDeliveryHistoryModal: (filterType = 'all', dateFilter = 'all', customDate = '', searchQuery = '') => {
@@ -10031,7 +10189,7 @@ const App = {
                 : `${dateBadge} • ${openTimeStr} → ${closeTimeStr} (${durationStr})`;
 
             return `
-                <div style="background:#fff; border:1px solid #e2e8f0; border-left:5px solid ${statusColor}; border-radius:12px; padding:9px 11px; box-shadow:0 2px 5px rgba(15,23,42,0.05);">
+                <div onclick="App.viewHistoryBillDetail('${rec.id}')" style="background:#fff; border:1px solid #e2e8f0; border-left:5px solid ${statusColor}; border-radius:12px; padding:9px 11px; box-shadow:0 2px 5px rgba(15,23,42,0.05); cursor:pointer;">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
                         <div style="display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap;">
                             <span style="font-size:15px; font-weight:900; color:#0f172a;">${isDelivery ? '🛵' : '🍽️'} ${Utils.escapeHTML(displayTitle)}</span>
@@ -10049,18 +10207,15 @@ const App = {
                         ${itemsSummary || '<span style="color:#94a3b8;">ไม่มีรายการสินค้า</span>'}
                     </div>
 
-                    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:5px;">
-                        <button type="button" class="secondary-btn" onclick="App.printHistoryTableBill('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:3px; color:#0f172a; border-color:#cbd5e1; min-height:32px;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">print</span> พิมพ์
+                    <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;" onclick="event.stopPropagation()">
+                        <button type="button" class="secondary-btn" onclick="App.printHistoryTableBill('${rec.id}')" style="padding:5px 4px; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:4px; color:#0f172a; border-color:#cbd5e1; min-height:34px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">print</span> พิมพ์
                         </button>
-                        <button type="button" class="secondary-btn" onclick="App.editHistoryTableBill('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:3px; color:#1d4ed8; border-color:#93c5fd; background:#eff6ff; min-height:32px;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">edit</span> แก้ไข
+                        <button type="button" class="secondary-btn" onclick="App.editHistoryTableBill('${rec.id}')" style="padding:5px 4px; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:4px; color:#1d4ed8; border-color:#93c5fd; background:#eff6ff; min-height:34px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">edit</span> แก้ไข
                         </button>
-                        <button type="button" class="secondary-btn" onclick="App.viewHistoryBillDetail('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:3px; min-height:32px;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">receipt_long</span> ดูบิล
-                        </button>
-                        <button type="button" class="primary-btn" onclick="App.repeatOrderFromHistory('${rec.id}')" style="padding:5px 4px; font-size:11.5px; font-weight:800; background:#0f172a; display:flex; align-items:center; justify-content:center; gap:3px; min-height:32px;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">replay</span> สั่งซ้ำ
+                        <button type="button" class="primary-btn" onclick="App.repeatOrderFromHistory('${rec.id}')" style="padding:5px 4px; font-size:12px; font-weight:800; background:#0f172a; display:flex; align-items:center; justify-content:center; gap:4px; min-height:34px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">replay</span> สั่งซ้ำ
                         </button>
                     </div>
                 </div>
