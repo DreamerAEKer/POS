@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.96 (26/12/2026)', // Adaptive auto-shrinking quick-key pad height as table items grow
+    VERSION: '0.99.97 (26/12/2026)', // Icon/photo in +1 button, remove red delete dot, group tally into 5s & 10s
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -7729,7 +7729,26 @@ const App = {
         if (!item) return '0';
         const additions = App.normalizeTableItemAdditions(item).filter(entry => !entry.deleted);
         if (!additions.length) return '0';
-        return additions.map(entry => String(entry.qty)).join(' + ');
+        const total = additions.reduce((sum, e) => sum + (Number(e.qty) || 0), 0);
+        if (total <= 0) return '0';
+        if (total < 5 && additions.length <= 4) {
+            return additions.map(entry => String(entry.qty)).join(' + ');
+        }
+        const parts = [];
+        let rem = total;
+        while (rem >= 10) {
+            parts.push('10');
+            rem -= 10;
+        }
+        if (rem >= 5) {
+            parts.push('5');
+            rem -= 5;
+        }
+        while (rem > 0) {
+            parts.push('1');
+            rem -= 1;
+        }
+        return parts.join(' + ');
     },
 
     _ensureTableBillSession: (sessionKey) => {
@@ -8983,10 +9002,16 @@ const App = {
 
             const isFlashed = flashedIdx === idx;
             const dispName = App.getTableDisplayName(item);
+            const { emoji } = App._getTableEffectKeyVisual(item.name, item.group, idx);
+            const stockProd = (App.state.products || []).find(p => String(p.id) === String(item.id));
+            const thumbSrc = item.image || (stockProd && stockProd.image) || '';
+            const plusVisualHtml = thumbSrc
+                ? `<img src="${thumbSrc}" class="tally-plus-thumb" alt=""><span class="tally-plus-label">+1</span>`
+                : `<span class="tally-plus-emoji">${emoji}</span><span class="tally-plus-label">+1</span>`;
             return `
                 <div class="tally-row tally-row-card ${isFlashed ? 'tally-flash-added' : ''}" data-row-idx="${idx}">
                     <div class="tally-compact-line">
-                        <button type="button" class="tally-quick-plus" data-no-row-tap="1" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)" title="กดเพื่อ +1 ${Utils.escapeHTML(dispName)}">+1</button>
+                        <button type="button" class="tally-quick-plus" data-no-row-tap="1" onclick="App.addTableItemQty('${table.id}', ${idx}, 1, false)" title="กดเพื่อ +1 ${Utils.escapeHTML(dispName)}">${plusVisualHtml}</button>
                         <div class="tally-item-meta">
                             <div class="tally-item-title-compact">
                                 <span>${Utils.escapeHTML(dispName)}</span>
@@ -8998,7 +9023,6 @@ const App = {
                         </div>
                         <button type="button" class="tally-expr-btn tally-expr-compact" data-no-row-tap="1" onclick="App.toggleTableRowTimeLog('${table.id}', ${idx})" title="แตะเพื่อดูประวัติเวลาที่สั่งเพิ่มและเวลาที่ลบ">
                             <span class="tally-expr-text">${Utils.escapeHTML(tallyExpr)}</span>
-                            ${deletedEntriesCount > 0 ? `<span class="tally-del-dot" title="มีประวัติลบ ${deletedEntriesCount} ครั้ง">${deletedEntriesCount}</span>` : ''}
                             <span class="material-symbols-rounded" style="font-size:15px; color:#92400e;">schedule</span>
                         </button>
                     </div>

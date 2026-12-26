@@ -2781,24 +2781,44 @@ button {
 
 .tally-quick-plus {
     flex-shrink: 0;
-    width: 44px;
-    height: 40px;
-    padding: 0;
+    width: 52px;
+    height: 44px;
+    padding: 2px;
     border-radius: 11px;
     background: linear-gradient(180deg, #dcfce7 0%, #bbf7d0 100%);
     border: 1.5px solid #4ade80;
     border-bottom: 4px solid #16a34a;
     color: #14532d;
-    font-size: 16px;
-    font-weight: 900;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 1px;
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     box-shadow: 0 2px 4px rgba(22, 163, 74, 0.22);
     transition: transform 0.05s ease, border-bottom-width 0.05s ease, background 0.08s ease;
+    overflow: hidden;
+}
+
+.tally-plus-emoji {
+    font-size: 16px;
+    line-height: 1;
+}
+
+.tally-plus-thumb {
+    width: 22px;
+    height: 22px;
+    object-fit: cover;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.8);
+}
+
+.tally-plus-label {
+    font-size: 11.5px;
+    font-weight: 900;
+    line-height: 1;
 }
 
 .tally-quick-plus:active {
