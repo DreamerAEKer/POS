@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.88 (26/12/2026)', // Sunmi V3 table pad: scroll-safe +1 button only, long-press row to edit/delete
+    VERSION: '0.99.89 (26/12/2026)', // Sunmi V3 table pad: direct total qty editor (− [total] +) in long-press sheet
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -7966,6 +7966,67 @@ const App = {
         if (sheet) sheet.remove();
     },
 
+    setTableItemExactQty: async (tableId, itemIndex, targetQty) => {
+        const session = App._ensureTableBillSession(tableId);
+        if (!session) return;
+        const { table, bill } = session;
+        const item = bill.items[itemIndex];
+        if (!item) return;
+
+        const newQty = Math.floor(Number(targetQty));
+        if (Number.isNaN(newQty)) return;
+        if (newQty <= 0) {
+            App.closeTableRowActionSheet();
+            await App.deleteTableItemFromPad(tableId, itemIndex);
+            return;
+        }
+
+        App.normalizeTableItemAdditions(item, bill.timestamp);
+        const currentQty = Number(item.qty) || 0;
+        if (newQty === currentQty) {
+            App.closeTableRowActionSheet();
+            return;
+        }
+
+        App._pushTableUndo(table.id, bill, `แก้ยอด ${item.name} (${currentQty} → ${newQty})`);
+        App.playScanFeedback(true);
+
+        const now = Date.now();
+        const unitLabel = item.unitLabel || item.unit || '';
+
+        if (newQty > currentQty) {
+            item.additions.push({
+                qty: newQty - currentQty,
+                at: now,
+                unit: unitLabel,
+                deleted: false,
+                deletedAt: null
+            });
+        } else {
+            let diff = currentQty - newQty;
+            for (let k = item.additions.length - 1; k >= 0 && diff > 0; k--) {
+                const entry = item.additions[k];
+                if (entry.deleted) continue;
+                const eq = Number(entry.qty) || 0;
+                if (eq <= diff) {
+                    entry.deleted = true;
+                    entry.deletedAt = now;
+                    diff -= eq;
+                } else {
+                    entry.qty = eq - diff;
+                    diff = 0;
+                }
+            }
+        }
+
+        item.qty = item.additions.filter(e => !e.deleted).reduce((sum, e) => sum + (Number(e.qty) || 0), 0);
+        App._tablePadState ||= { tableId: table.id, expandedTimeRows: {}, calculatedRows: {} };
+        App._tablePadState.lastFlashedRowIdx = itemIndex;
+        App._saveTableBillSession(table.id, bill);
+        App.closeTableRowActionSheet();
+        App.showTableDetailsModal(table, bill);
+    },
+
     openTableRowActionSheet: (tableId, itemIndex) => {
         App.closeTableRowActionSheet();
         const session = App._ensureTableBillSession(tableId);
@@ -7999,20 +8060,19 @@ const App = {
                     </button>
                 </div>
 
-                <div style="font-size:12px; font-weight:800; color:#64748b; margin-bottom:6px;">จดเพิ่มด่วน</div>
-                <div class="tally-sheet-quick-grid">
-                    <button type="button" class="tally-sheet-btn green" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 1, false)">+1</button>
-                    <button type="button" class="tally-sheet-btn green" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 2, false)">+2</button>
-                    <button type="button" class="tally-sheet-btn green" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 3, false)">+3</button>
-                    <button type="button" class="tally-sheet-btn blue" onclick="App.closeTableRowActionSheet(); App.addTableItemQty('${table.id}', ${itemIndex}, 1, true)">+ระบุ</button>
+                <div style="font-size:12px; font-weight:800; color:#64748b; margin-bottom:6px;">แก้ไขจำนวนรวมทั้งหมด (${Utils.escapeHTML(unitLabel)})</div>
+                <div class="tally-stepper-row">
+                    <button type="button" class="tally-stepper-btn minus" id="tally-step-minus" aria-label="ลดจำนวน">−</button>
+                    <input type="number" id="tally-step-input" class="tally-stepper-input" min="0" step="1" inputmode="numeric" value="${item.qty}">
+                    <button type="button" class="tally-stepper-btn plus" id="tally-step-plus" aria-label="เพิ่มจำนวน">+</button>
                 </div>
+                <button type="button" id="tally-step-save" class="primary-btn" style="width:100%; margin-top:8px; min-height:42px; font-size:15px; font-weight:800; background:#15803d; display:flex; align-items:center; justify-content:center; gap:6px;">
+                    <span class="material-symbols-rounded" style="font-size:20px;">check_circle</span>
+                    บันทึกจำนวนรวมใหม่
+                </button>
 
-                <div style="font-size:12px; font-weight:800; color:#64748b; margin:10px 0 6px;">แก้ไข / ลบ</div>
+                <div style="font-size:12px; font-weight:800; color:#64748b; margin:12px 0 6px;">จัดการเพิ่มเติม</div>
                 <div class="tally-sheet-actions">
-                    <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.removeTableAdditionEntry('${table.id}', ${itemIndex}, -1)">
-                        <span class="material-symbols-rounded" style="color:#ea580c;">remove_circle</span>
-                        <span>ลบครั้งล่าสุด (−1 รอบ)</span>
-                    </button>
                     <button type="button" class="tally-sheet-action-item" onclick="App.closeTableRowActionSheet(); App.updateTableItemPrice('${table.id}', ${itemIndex})">
                         <span class="material-symbols-rounded" style="color:#2563eb;">sell</span>
                         <span>แก้ไขราคาต่อหน่วย (ปัจจุบัน ${Utils.formatCurrency(item.price)}/${Utils.escapeHTML(unitLabel)})</span>
@@ -8030,6 +8090,30 @@ const App = {
         `;
         sheet.addEventListener('click', () => App.closeTableRowActionSheet());
         modal.appendChild(sheet);
+
+        const qtyInput = sheet.querySelector('#tally-step-input');
+        const minusBtn = sheet.querySelector('#tally-step-minus');
+        const plusBtn = sheet.querySelector('#tally-step-plus');
+        const saveBtn = sheet.querySelector('#tally-step-save');
+
+        minusBtn?.addEventListener('click', () => {
+            const val = Math.max(0, (parseInt(qtyInput.value, 10) || 0) - 1);
+            qtyInput.value = val;
+        });
+        plusBtn?.addEventListener('click', () => {
+            const val = Math.max(0, (parseInt(qtyInput.value, 10) || 0) + 1);
+            qtyInput.value = val;
+        });
+        qtyInput?.addEventListener('focus', () => qtyInput.select());
+        qtyInput?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                App.setTableItemExactQty(table.id, itemIndex, qtyInput.value);
+            }
+        });
+        saveBtn?.addEventListener('click', () => {
+            App.setTableItemExactQty(table.id, itemIndex, qtyInput.value);
+        });
     },
 
     _bindTableRowInteractions: (modal, tableId) => {
