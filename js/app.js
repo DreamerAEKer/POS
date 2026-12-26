@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.98 (26/12/2026)', // Editable receipt screen + split selected items into a new separate table bill
+    VERSION: '0.99.99 (26/12/2026)', // Record split-bill payments into table history (orderType: table, tableId, tableName, note)
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -6991,7 +6991,10 @@ const App = {
                 change: change,
                 paymentMethod: document.getElementById('pay-method').value,
                 paymentStatus: 'paid',
-                orderType: App.state.activeBill?.deliveryTime ? 'delivery' : (App.state.activeBill ? 'table_or_parked' : 'walk_in'),
+                orderType: App.state.activeBill?.deliveryTime ? 'delivery' : (App.state.activeBill ? 'table' : 'walk_in'),
+                tableId: App.state.activeBill?.tableId || null,
+                tableName: App.state.activeBill?.tableName || null,
+                note: App.state.activeBill?.note || '',
                 customerId: App.state.activeBill?.customerId || null,
                 customerSnapshot: App.state.activeBill ? { name: App.state.activeBill.note || '', phone: App.state.activeBill.customerPhone || '' } : null
                 }, App.state.cart);
@@ -7001,8 +7004,8 @@ const App = {
                 return;
             }
 
-            // Paid table/delivery bills must disappear from the active queue and free the table.
-            if (App.state.activeBill?.id) App.closeBillSession(App.state.activeBill.id, 'completed');
+            // Paid table/delivery bills must disappear from the active queue and free the table (except partial split bills).
+            if (App.state.activeBill?.id && !App.state.activeBill?.isSplitPartial) App.closeBillSession(App.state.activeBill.id, 'completed');
 
             // Clear Edit State
             App.state.editingBillId = null;
@@ -9778,9 +9781,16 @@ const App = {
         }
         App._saveTableBillSession(table.id, bill);
 
-        // Load ONLY the split items into POS cart as a standalone payment (does not close the table)
+        // Load ONLY the split items into POS cart with table history metadata (does not close the parent table)
         App.state.cart = selectedItems;
-        App.state.activeBill = null;
+        App.state.activeBill = {
+            id: DB.generateBillId(),
+            note: `${bill.note || table.name} (แยกจ่าย)`,
+            timestamp: bill.timestamp || Date.now(),
+            tableId: table.id,
+            tableName: table.name,
+            isSplitPartial: true
+        };
         App.closeModals();
         App.renderCart();
         App.renderView('pos');
