@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.92 (26/12/2026)', // Richer table cards with clear totals + Split Bill by Item (แยกจ่ายตามสั่ง)
+    VERSION: '0.99.93 (26/12/2026)', // Collapsible deletion log toggle button on table bill pad
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -7942,6 +7942,13 @@ const App = {
         if (session) App.showTableDetailsModal(session.table, session.bill);
     },
 
+    toggleTableDeletionLog: (tableId) => {
+        App._tablePadState ||= { tableId, expandedTimeRows: {}, calculatedRows: {} };
+        App._tablePadState.showDeletionLog = !App._tablePadState.showDeletionLog;
+        const session = App._ensureTableBillSession(tableId);
+        if (session) App.showTableDetailsModal(session.table, session.bill);
+    },
+
     deleteTableItemFromPad: async (tableId, itemIndex) => {
         const session = App._ensureTableBillSession(tableId);
         if (!session) return;
@@ -8900,35 +8907,38 @@ const App = {
         `;
 
         const deletionLogHtml = deletionLog.length > 0 ? `
-            <div style="background:#fff1f2; border:1.5px dashed #f43f5e; border-radius:12px; padding:10px 12px; margin-bottom:14px;">
-                <div style="font-size:13px; font-weight:800; color:#9f1239; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
+            <div style="margin-bottom:12px;">
+                <button type="button" onclick="App.toggleTableDeletionLog('${table.id}')" style="width:100%; background:#fff1f2; border:1.5px dashed #f43f5e; border-radius:10px; padding:8px 12px; font-size:13px; font-weight:800; color:#9f1239; display:flex; justify-content:space-between; align-items:center; cursor:pointer;">
                     <span>🗑️ ประวัติการลบรายการในบิลนี้ (${deletionLog.length} ครั้ง)</span>
-                </div>
-                <div style="display:flex; flex-direction:column; gap:6px; max-height:160px; overflow-y:auto;">
-                    ${deletionLog.slice().reverse().map((d) => {
-                        const addStr = new Date(d.addedAt || bill.timestamp || Date.now()).toLocaleString('th-TH', {
-                            day: '2-digit', month: '2-digit', year: '2-digit',
-                            hour: '2-digit', minute: '2-digit', second: '2-digit'
-                        });
-                        const delStr = new Date(d.deletedAt || Date.now()).toLocaleString('th-TH', {
-                            day: '2-digit', month: '2-digit', year: '2-digit',
-                            hour: '2-digit', minute: '2-digit', second: '2-digit'
-                        });
-                        return `
-                            <div style="background:#fff; border:1px solid #fecdd3; border-radius:8px; padding:6px 10px; font-size:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                                <div>
-                                    <strong style="color:#be123c;">${Utils.escapeHTML(d.itemName)}</strong>
-                                    <span style="color:#475569;">(ครั้งที่ ${d.additionOrder || '-'})</span>
-                                    <span style="background:#fee2e2; color:#b91c1c; font-weight:800; padding:1px 6px; border-radius:4px; margin-left:4px;">−${d.qty} ${Utils.escapeHTML(d.unit || 'ชิ้น')}</span>
+                    <span class="material-symbols-rounded" style="font-size:20px;">${state.showDeletionLog ? 'expand_less' : 'expand_more'}</span>
+                </button>
+                ${state.showDeletionLog ? `
+                    <div style="background:#fff1f2; border:1.5px dashed #f43f5e; border-top:none; border-radius:0 0 10px 10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; max-height:180px; overflow-y:auto;">
+                        ${deletionLog.slice().reverse().map((d) => {
+                            const addStr = new Date(d.addedAt || bill.timestamp || Date.now()).toLocaleString('th-TH', {
+                                day: '2-digit', month: '2-digit', year: '2-digit',
+                                hour: '2-digit', minute: '2-digit', second: '2-digit'
+                            });
+                            const delStr = new Date(d.deletedAt || Date.now()).toLocaleString('th-TH', {
+                                day: '2-digit', month: '2-digit', year: '2-digit',
+                                hour: '2-digit', minute: '2-digit', second: '2-digit'
+                            });
+                            return `
+                                <div style="background:#fff; border:1px solid #fecdd3; border-radius:8px; padding:6px 10px; font-size:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                                    <div>
+                                        <strong style="color:#be123c;">${Utils.escapeHTML(d.itemName)}</strong>
+                                        <span style="color:#475569;">(ครั้งที่ ${d.additionOrder || '-'})</span>
+                                        <span style="background:#fee2e2; color:#b91c1c; font-weight:800; padding:1px 6px; border-radius:4px; margin-left:4px;">−${d.qty} ${Utils.escapeHTML(d.unit || 'ชิ้น')}</span>
+                                    </div>
+                                    <div style="font-size:11px; color:#64748b; text-align:right; margin-left:auto;">
+                                        <div>📅 สั่งเมื่อ: ${addStr} น.</div>
+                                        <div style="color:#be123c; font-weight:700;">🗑️ ลบเมื่อ: ${delStr} น.</div>
+                                    </div>
                                 </div>
-                                <div style="font-size:11px; color:#64748b; text-align:right; margin-left:auto;">
-                                    <div>📅 สั่งเมื่อ: ${addStr} น.</div>
-                                    <div style="color:#be123c; font-weight:700;">🗑️ ลบเมื่อ: ${delStr} น.</div>
-                                </div>
-                            </div>
-                        `;
-                    }).join('')}
-                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                ` : ''}
             </div>
         ` : '';
 
