@@ -2499,8 +2499,10 @@ button {
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
     box-shadow: 0 2px 4px rgba(22, 163, 74, 0.22);
-    transition: transform 0.06s ease, border-bottom-width 0.06s ease, background 0.1s ease;
+    transition: transform 0.05s ease, border-bottom-width 0.05s ease, background 0.08s ease;
 }
 
 .tally-quick-plus:active {

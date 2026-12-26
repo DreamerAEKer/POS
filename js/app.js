@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '0.99.90 (26/12/2026)', // Clean numeric-only tally expression (remove unit prefix like ถัง/แก้ว from 1 + 1 + 1)
+    VERSION: '0.99.91 (26/12/2026)', // Zero-delay instant +1 DOM update and touch-action: manipulation on Sunmi V3
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -8237,8 +8237,56 @@ const App = {
         });
         item.qty = item.additions.filter(e => !e.deleted).reduce((sum, e) => sum + e.qty, 0);
         App._tablePadState ||= { tableId: table.id, expandedTimeRows: {}, calculatedRows: {} };
-        App._tablePadState.lastFlashedRowIdx = itemIndex;
         App._tablePadState.lastUndoNotice = '';
+
+        // Instant in-place DOM update when time log is collapsed & modal is open (zero-delay tap on Sunmi V3)
+        const modal = document.getElementById('table-detail-modal');
+        const rowEl = modal && modal.querySelector(`.tally-row-card[data-row-idx="${itemIndex}"]`);
+        const isTimeExpanded = !!App._tablePadState.expandedTimeRows[itemIndex];
+        if (!askCustom && rowEl && !isTimeExpanded) {
+            const exprEl = rowEl.querySelector('.tally-expr-text');
+            if (exprEl) exprEl.textContent = App.formatTableTallyExpression(item);
+
+            const calcEl = rowEl.querySelector('.tally-inline-calc');
+            if (calcEl) {
+                const unitLabel = item.unitLabel || item.unit || 'ชิ้น';
+                calcEl.innerHTML = `• ${item.qty} ${Utils.escapeHTML(unitLabel)} = <strong>${Utils.formatCurrency(App.calcItemTotal(item))}</strong>`;
+            }
+
+            rowEl.classList.remove('tally-flash-added');
+            void rowEl.offsetWidth;
+            rowEl.classList.add('tally-flash-added');
+
+            const totalQty = bill.items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+            const billTotal = bill.items.reduce((sum, it) => sum + App.calcItemTotal(it), 0);
+            const qtySummaryEl = modal.querySelector('#tp-total-qty-text');
+            const totalAmtEl = modal.querySelector('#tp-total-amount-text');
+            if (qtySummaryEl) qtySummaryEl.textContent = `รวมทั้งหมด (${bill.items.length} รายการ • ${totalQty} ชิ้น)`;
+            if (totalAmtEl) totalAmtEl.textContent = Utils.formatCurrency(billTotal);
+
+            const undoBtn = modal.querySelector('.tally-undo-btn');
+            if (undoBtn) {
+                const undoCount = (App._tableUndoStacks[String(table.id)] || []).length;
+                undoBtn.disabled = undoCount === 0;
+                undoBtn.classList.toggle('active', undoCount > 0);
+                let badge = undoBtn.querySelector('.tally-undo-badge');
+                if (undoCount > 0) {
+                    if (!badge) {
+                        badge = document.createElement('span');
+                        badge.className = 'tally-undo-badge';
+                        undoBtn.appendChild(badge);
+                    }
+                    badge.textContent = String(undoCount);
+                } else if (badge) {
+                    badge.remove();
+                }
+            }
+
+            setTimeout(() => App._saveTableBillSession(table.id, bill), 0);
+            return;
+        }
+
+        App._tablePadState.lastFlashedRowIdx = itemIndex;
         App._saveTableBillSession(table.id, bill);
         App.showTableDetailsModal(table, bill);
     },
@@ -8975,10 +9023,10 @@ const App = {
                 <!-- Total Bar -->
                 <div style="background:#fef3c7; border:2px solid #f59e0b; border-radius:12px; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
                     <div>
-                        <div style="font-size:13px; color:#92400e; font-weight:700;">รวมทั้งหมด (${items.length} รายการ • ${totalQty} ชิ้น)</div>
+                        <div id="tp-total-qty-text" style="font-size:13px; color:#92400e; font-weight:700;">รวมทั้งหมด (${items.length} รายการ • ${totalQty} ชิ้น)</div>
                         <div style="font-size:18px; font-weight:900; color:#78350f;">${isDelivery ? 'ยอดรวมออเดอร์ส่งนี้' : 'ยอดรวมโต๊ะนี้'}</div>
                     </div>
-                    <div style="font-size:30px; font-weight:900; color:#b45309;">
+                    <div id="tp-total-amount-text" style="font-size:30px; font-weight:900; color:#b45309;">
                         ${Utils.formatCurrency(billTotal)}
                     </div>
                 </div>
