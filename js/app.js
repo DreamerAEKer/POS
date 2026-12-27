@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.4 (27/12/2026)', // Recent stock deduction history log & modal in Stock view
+    VERSION: '1.0.5 (27/12/2026)', // Show open-table reserved qty & physical shelf stock in Stock view and Stock History
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1842,6 +1842,27 @@ const App = {
     },
 
     // --- Stock View ---
+    getOpenTableReservedMap: () => {
+        const map = {};
+        const tables = DB.getTables ? DB.getTables() : [];
+        const parked = DB.getParkedCarts ? DB.getParkedCarts() : [];
+        tables.forEach(t => {
+            if (!t.billId) return;
+            const bill = parked.find(b => String(b.id) === String(t.billId));
+            if (!bill || !Array.isArray(bill.items)) return;
+            const tLabel = bill.note || t.name;
+            bill.items.forEach(it => {
+                const pid = String(it.parentId && it.packSize ? it.parentId : it.id);
+                const qty = it.parentId && it.packSize ? (Number(it.qty) || 0) * it.packSize : (Number(it.qty) || 0);
+                if (!pid || qty <= 0) return;
+                if (!map[pid]) map[pid] = { qty: 0, tables: [], name: it.name || '' };
+                map[pid].qty += qty;
+                if (!map[pid].tables.includes(tLabel)) map[pid].tables.push(tLabel);
+            });
+        });
+        return map;
+    },
+
     openStockHistoryModal: (filterSource = 'all', searchQuery = '') => {
         const overlay = document.getElementById('modal-overlay');
         const modal = document.getElementById('table-detail-modal');
@@ -1943,6 +1964,22 @@ const App = {
             </button>
         `;
 
+        const reservedMap = App.getOpenTableReservedMap();
+        const reservedEntries = Object.entries(reservedMap);
+        const onTableBannerHtml = reservedEntries.length > 0 ? `
+            <div style="background:#fffbeb; border:1.5px solid #f59e0b; border-radius:10px; padding:8px 10px; margin-bottom:10px; font-size:12px; color:#92400e;">
+                <div style="font-weight:800; margin-bottom:4px;">🍽️ กำลังอยู่บนโต๊ะ (ยังไม่เช็คบิลตัดสต็อก):</div>
+                <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                    ${reservedEntries.map(([pid, info]) => {
+                        const prod = (App.state.products || []).find(p => String(p.id) === String(pid));
+                        const pName = prod ? prod.name : info.name;
+                        const shelfLeft = prod ? ((Number(prod.stock) || 0) - info.qty) : null;
+                        return `<span style="background:#fff; border:1px solid #fcd34d; border-radius:7px; padding:2px 7px; font-weight:700;">${Utils.escapeHTML(pName)} <strong>×${info.qty}</strong>${shelfLeft !== null ? ` <small style="color:#64748b;">(บนชั้นเหลือ ${shelfLeft})</small>` : ''}</span>`;
+                    }).join('')}
+                </div>
+            </div>
+        ` : '';
+
         modal.innerHTML = `
             <div class="table-pad-header">
                 <div style="flex:1; min-width:0;">
@@ -1957,6 +1994,7 @@ const App = {
                 </button>
             </div>
             <div class="table-pad-body">
+                ${onTableBannerHtml}
                 <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:8px;">
                     ${pillBtn('all', 'ทั้งหมด')}
                     ${pillBtn('table', '🍽️ โต๊ะ')}
@@ -2602,7 +2640,11 @@ const App = {
         const thStyle = "padding:12px; cursor:pointer; user-select:none; white-space:nowrap; vertical-align:middle;";
         const visibleIds = products.map(p => p.id);
         const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => App.state.selectedStockProductIds.includes(id));
-        const mobileRowsHtml = products.map(p => `
+        const reservedMap = App.getOpenTableReservedMap();
+        const mobileRowsHtml = products.map(p => {
+            const res = reservedMap[String(p.id)];
+            const shelfLeft = res ? ((Number(p.stock) || 0) - res.qty) : null;
+            return `
             <article id="stock-mobile-${p.id}" class="stock-mobile-item ${App.state.selectedStockProductIds.includes(p.id) ? 'stock-row-selected' : ''}"
                 ontouchstart="App.startStockLongPress('${p.id}')" ontouchend="App.cancelStockLongPress()" ontouchmove="App.cancelStockLongPress()" ontouchcancel="App.cancelStockLongPress()"
                 onmousedown="App.startStockLongPress('${p.id}')" onmouseup="App.cancelStockLongPress()" onmouseleave="App.cancelStockLongPress()">
@@ -2618,6 +2660,7 @@ const App = {
                         <span><b>ทุน</b> ${Utils.formatCurrency(p.cost || 0)}</span>
                         <span class="${p.stock <= 5 ? 'stock-mobile-low' : ''}"><b>เหลือ</b> ${p.stock} ${Utils.escapeHTML(p.unitLabel || 'ชิ้น')}</span>
                     </div>
+                    ${res ? `<div style="margin-top:4px; font-size:11.5px; font-weight:800; color:#b45309; background:#fffbeb; border:1px solid #fcd34d; border-radius:6px; padding:2px 7px; display:inline-block;">🍽️ บนโต๊ะ ${res.qty} (${Utils.escapeHTML(res.tables.join(', '))}) • บนชั้นจริง <span style="color:${shelfLeft < 0 ? '#dc2626' : '#15803d'};">${shelfLeft}</span></div>` : ''}
                     ${p.unitsPerBox > 1 ? `<small>${App.formatStockBreakdown(p)}</small>` : ''}
                 </div>
                 <div class="stock-mobile-actions" aria-label="จัดการ ${Utils.escapeHTML(p.name)}">
@@ -2626,7 +2669,8 @@ const App = {
                     <button class="icon-btn dangerous" onclick="App.deleteProduct('${p.id}')" title="ลบสินค้า"><span class="material-symbols-rounded">delete</span></button>
                 </div>
             </article>
-        `).join('');
+        `;
+        }).join('');
 
         return `
             <div style="padding-bottom:20px;">
