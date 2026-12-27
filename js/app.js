@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.3 (26/12/2026)', // Simplified table pad, all-in-one row edit sheet, cleaner history cards, in-place table bill history editing
+    VERSION: '1.0.4 (27/12/2026)', // Recent stock deduction history log & modal in Stock view
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -1842,6 +1842,147 @@ const App = {
     },
 
     // --- Stock View ---
+    openStockHistoryModal: (filterSource = 'all', searchQuery = '') => {
+        const overlay = document.getElementById('modal-overlay');
+        const modal = document.getElementById('table-detail-modal');
+        if (!overlay || !modal) return;
+
+        modal.classList.add('table-pad-modal');
+        modal.style.maxWidth = '680px';
+
+        let logs = typeof DB.getStockLogs === 'function' ? DB.getStockLogs() : [];
+        // Fallback: if no dedicated stock logs yet, derive recent deductions from latest sales
+        if (logs.length === 0 && typeof DB.getSales === 'function') {
+            const products = App.state.products || DB.getProducts();
+            const recentSales = DB.getSales().slice().reverse().slice(0, 40);
+            const derived = [];
+            recentSales.forEach(s => {
+                const at = s.closedAt || (s.date ? new Date(s.date).getTime() : Date.now());
+                const src = s.orderType || 'walk_in';
+                const note = s.note || s.tableName || s.customerSnapshot?.name || '';
+                (s.items || []).forEach(it => {
+                    const pid = it.parentId && it.packSize ? it.parentId : it.id;
+                    const qty = it.parentId && it.packSize ? (Number(it.qty) || 0) * it.packSize : (Number(it.qty) || 0);
+                    const prod = products.find(p => String(p.id) === String(pid));
+                    if (qty > 0) {
+                        derived.push({
+                            at,
+                            productId: pid,
+                            productName: prod ? prod.name : (it.name || 'สินค้า'),
+                            delta: -qty,
+                            before: null,
+                            after: prod ? prod.stock : null,
+                            source: src,
+                            billId: s.billId || s.id || '',
+                            note
+                        });
+                    }
+                });
+            });
+            logs = derived.slice(0, 150);
+        }
+
+        const q = String(searchQuery || '').trim().toLowerCase();
+        const filtered = logs.filter(log => {
+            if (filterSource === 'table' && log.source !== 'table' && log.source !== 'table_or_parked') return false;
+            if (filterSource === 'walk_in' && log.source !== 'walk_in') return false;
+            if (filterSource === 'delivery' && log.source !== 'delivery') return false;
+            if (filterSource === 'negative' && !(typeof log.after === 'number' && log.after < 0)) return false;
+            if (q) {
+                const inName = (log.productName || '').toLowerCase().includes(q);
+                const inNote = (log.note || '').toLowerCase().includes(q);
+                const inBill = (log.billId || '').toLowerCase().includes(q);
+                if (!inName && !inNote && !inBill) return false;
+            }
+            return true;
+        });
+
+        const srcLabel = (src, note) => {
+            if (src === 'table' || src === 'table_or_parked') return `🍽️ ${note || 'โต๊ะ'}`;
+            if (src === 'delivery') return `🛵 ${note || 'ออเดอร์ส่ง'}`;
+            return `🛒 ${note || 'หน้าร้าน'}`;
+        };
+
+        const rowsHtml = filtered.length > 0 ? filtered.slice(0, 100).map(log => {
+            const dt = new Date(log.at || Date.now()).toLocaleString('th-TH', {
+                day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+            });
+            const isMinus = (Number(log.delta) || 0) < 0;
+            const deltaText = isMinus ? `${log.delta}` : `+${log.delta}`;
+            const afterNeg = typeof log.after === 'number' && log.after < 0;
+            const stockTransition = (typeof log.before === 'number' && typeof log.after === 'number')
+                ? `คงเหลือ ${log.before} → <strong style="color:${afterNeg ? '#dc2626' : '#0f172a'};">${log.after}</strong>`
+                : (typeof log.after === 'number' ? `ปัจจุบันเหลือ <strong style="color:${afterNeg ? '#dc2626' : '#0f172a'};">${log.after}</strong>` : '');
+
+            return `
+                <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid ${isMinus ? '#ef4444' : '#16a34a'}; border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:14px; font-weight:800; color:#0f172a; line-height:1.25;">${Utils.escapeHTML(log.productName || 'สินค้า')}</div>
+                        <div style="font-size:11.5px; color:#64748b; margin-top:2px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                            <span style="background:#f1f5f9; color:#334155; padding:1px 6px; border-radius:99px; font-weight:700;">${Utils.escapeHTML(srcLabel(log.source, log.note))}</span>
+                            <span>🕒 ${dt} น.</span>
+                        </div>
+                        ${stockTransition ? `<div style="font-size:11.5px; color:#475569; margin-top:2px;">📦 ${stockTransition}</div>` : ''}
+                    </div>
+                    <div style="flex-shrink:0; font-size:18px; font-weight:900; padding:4px 10px; border-radius:9px; background:${isMinus ? '#fee2e2' : '#dcfce7'}; color:${isMinus ? '#b91c1c' : '#15803d'};">
+                        ${deltaText}
+                    </div>
+                </div>
+            `;
+        }).join('') : `
+            <div style="text-align:center; padding:32px 12px; color:#64748b; background:#fff; border-radius:12px; border:1px dashed #cbd5e1;">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.45; display:block; margin-bottom:6px;">inventory_2</span>
+                ยังไม่มีประวัติการตัดสต็อกในเงื่อนไขนี้
+            </div>
+        `;
+
+        const pillBtn = (key, label) => `
+            <button type="button" onclick="App.openStockHistoryModal('${key}', document.getElementById('stock-log-search')?.value || '')"
+                style="padding:5px 10px; border-radius:99px; font-size:12px; font-weight:800; border:1px solid ${filterSource === key ? '#0f172a' : '#cbd5e1'}; background:${filterSource === key ? '#0f172a' : '#fff'}; color:${filterSource === key ? '#fff' : '#334155'}; cursor:pointer; white-space:nowrap;">
+                ${label}
+            </button>
+        `;
+
+        modal.innerHTML = `
+            <div class="table-pad-header">
+                <div style="flex:1; min-width:0;">
+                    <div style="font-size:17px; font-weight:900; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                        <span class="material-symbols-rounded">history</span>
+                        ประวัติการตัดสต็อกล่าสุด
+                    </div>
+                    <div style="font-size:11.5px; color:#64748b;">แสดงล่าสุด ${Math.min(filtered.length, 100)} รายการ (รวมทั้งหมด ${filtered.length})</div>
+                </div>
+                <button type="button" class="icon-btn" onclick="App.closeModals()" style="background:#fff; border:1px solid #cbd5e1; border-radius:50%; width:36px; height:36px;">
+                    <span class="material-symbols-rounded">close</span>
+                </button>
+            </div>
+            <div class="table-pad-body">
+                <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:8px;">
+                    ${pillBtn('all', 'ทั้งหมด')}
+                    ${pillBtn('table', '🍽️ โต๊ะ')}
+                    ${pillBtn('walk_in', '🛒 หน้าร้าน')}
+                    ${pillBtn('delivery', '🛵 ส่ง')}
+                    ${pillBtn('negative', '🔴 ติดลบ')}
+                </div>
+                <input id="stock-log-search" type="search" value="${Utils.escapeHTML(searchQuery || '')}"
+                    placeholder="🔍 ค้นหาชื่อสินค้า หรือชื่อโต๊ะ..."
+                    oninput="App.openStockHistoryModal('${filterSource}', this.value)"
+                    style="width:100%; padding:8px 11px; font-size:13.5px; border:1.5px solid #cbd5e1; border-radius:10px; margin-bottom:10px; box-sizing:border-box;">
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                    ${rowsHtml}
+                </div>
+            </div>
+        `;
+
+        overlay.classList.remove('hidden');
+        modal.classList.remove('hidden');
+        const searchEl = document.getElementById('stock-log-search');
+        if (searchEl && searchQuery) {
+            searchEl.focus();
+            searchEl.setSelectionRange(searchEl.value.length, searchEl.value.length);
+        }
+    },
+
     renderStockView: (container) => {
         const { products } = App.getFilteredStock();
 
@@ -1858,6 +1999,9 @@ const App = {
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h2>จัดการสต็อก</h2>
                 <div style="text-align:right; display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+                    <button class="secondary-btn" onclick="App.openStockHistoryModal()" style="display:flex; align-items:center; gap:5px; padding:10px 14px; background:#0f172a; color:#fff; border-color:#0f172a;">
+                        <span class="material-symbols-rounded" style="font-size:18px;">history</span> ประวัติตัดสต็อก
+                    </button>
                     <button class="secondary-btn ${App.state.stockBulkMode ? 'bulk-mode-active' : ''}" onclick="App.requestToggleStockBulkMode()" style="display:flex; align-items:center; gap:5px; padding:10px 15px;">
                         <span class="material-symbols-rounded" style="font-size:18px;">checklist</span> ${App.state.stockBulkMode ? 'ออกจากโหมดจัดหมวด' : 'จัดหมวดหลายรายการ'}
                     </button>

@@ -1003,17 +1003,39 @@ const DB = {
         return DB.saveToLocalStorage(DB.KEYS.SALES, sales);
     },
 
+    getStockLogs: () => {
+        return DB.safeGet('pos_stock_logs', []);
+    },
+
+    appendStockLogs: (entries = []) => {
+        if (!Array.isArray(entries) || entries.length === 0) return;
+        const current = DB.safeGet('pos_stock_logs', []);
+        const next = [...entries, ...current].slice(0, 300);
+        DB.safeSet('pos_stock_logs', next);
+    },
+
     // Persist stock and sale before the UI clears the cart. When signed in,
     // stock changes are committed to Firestore with an idempotent operation
     // record so a retried checkout cannot deduct stock twice.
     commitSale: async (saleData, cartItems) => {
         const originalProducts = DB.getProducts();
         const nextProducts = originalProducts.map(product => ({ ...product }));
+        const pendingStockLogs = [];
         for (const item of cartItems) {
             const productId = item.parentId && item.packSize ? item.parentId : item.id;
             const quantity = item.parentId && item.packSize ? item.qty * item.packSize : item.qty;
             const product = nextProducts.find(candidate => candidate.id === productId);
-            if (product) product.stock -= quantity;
+            if (product) {
+                const beforeStock = Number(product.stock) || 0;
+                product.stock = beforeStock - quantity;
+                pendingStockLogs.push({
+                    productId: product.id,
+                    productName: product.name,
+                    delta: -quantity,
+                    before: beforeStock,
+                    after: product.stock
+                });
+            }
         }
 
         const originalSales = DB.safeGet(DB.KEYS.SALES, []);
@@ -1043,6 +1065,17 @@ const DB = {
         const openedAt = committedSale.openedAt || existingParked?.openedAt || existingParked?.timestamp || existingOrder?.openedAt || existingOrder?.createdAt || (committedSale.date ? new Date(committedSale.date).getTime() : Date.now());
         const closedAt = Date.now();
         const dispatchedAt = committedSale.dispatchedAt || existingParked?.dispatchedAt || existingOrder?.dispatchedAt || null;
+
+        if (pendingStockLogs.length > 0) {
+            const logNote = committedSale.note || linkedTable?.name || existingParked?.note || committedSale.customerSnapshot?.name || '';
+            DB.appendStockLogs(pendingStockLogs.map(entry => ({
+                ...entry,
+                at: closedAt,
+                source: resolvedOrderType,
+                billId: committedSale.billId,
+                note: logNote
+            })));
+        }
         const scheduledAt = committedSale.scheduledAt || existingParked?.deliveryTime || existingOrder?.scheduledAt || null;
         const deliveryDetails = committedSale.deliveryDetails || existingParked?.deliveryDetails || existingOrder?.deliveryDetails || null;
         const deletionLog = committedSale.deletionLog || existingParked?.deletionLog || existingOrder?.deletionLog || [];
