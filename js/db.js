@@ -1009,9 +1009,13 @@ const DB = {
 
     appendStockLogs: (entries = []) => {
         if (!Array.isArray(entries) || entries.length === 0) return;
-        const current = DB.safeGet('pos_stock_logs', []);
-        const next = [...entries, ...current].slice(0, 300);
-        DB.safeSet('pos_stock_logs', next);
+        try {
+            const current = DB.safeGet('pos_stock_logs', []);
+            const next = [...entries, ...current].slice(0, 300);
+            localStorage.setItem('pos_stock_logs', JSON.stringify(next));
+        } catch (err) {
+            console.warn('appendStockLogs failed (non-fatal):', err);
+        }
     },
 
     // Persist stock and sale before the UI clears the cart. When signed in,
