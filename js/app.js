@@ -311,12 +311,14 @@ const App = {
 
     renderView: (viewName) => {
         App.state.currentView = viewName;
+        document.body.classList.toggle('is-pos-view', viewName === 'pos');
         App.state.products = DB.getProducts(); // Refresh data
         const container = App.elements.viewContainer;
         container.innerHTML = '';
 
         if (viewName === 'pos') {
             App.renderPOSView(container);
+            App.renderCart();
         } else if (viewName === 'stock') {
             App.renderStockView(container);
         } else if (viewName === 'suppliers') {
@@ -1068,7 +1070,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.7 (29/12/2026)', // Always show mobile cart button (compact when empty, pill with total when items exist)
+    VERSION: '1.0.8 (29/12/2026)', // Show mobile cart button only on POS view when cart has items
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
