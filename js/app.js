@@ -1070,7 +1070,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.8 (29/12/2026)', // Show mobile cart button only on POS view when cart has items
+    VERSION: '1.0.9 (29/12/2026)', // Payment success celebration overlay with change highlight & chime
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');
@@ -6993,6 +6993,66 @@ const App = {
         }
     },
 
+    showPaymentSuccessEffect: ({ total = 0, received = 0, change = 0, paymentMethod = 'cash' } = {}) => {
+        document.getElementById('payment-success-toast')?.remove();
+
+        // Pleasant 2-tone success chime via Web Audio API
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+                [[587.33, 0, 0.11], [880, 0.11, 0.22]].forEach(([freq, delay, dur]) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + delay);
+                    gain.gain.setValueAtTime(0.18, now + delay);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + delay);
+                    osc.stop(now + delay + dur + 0.02);
+                });
+                setTimeout(() => { try { ctx.close(); } catch (_) {} }, 500);
+            }
+        } catch (_) {}
+
+        const methodLabel = paymentMethod === 'transfer' || paymentMethod === 'qr'
+            ? 'โอน / สแกน QR'
+            : (paymentMethod === 'cash' ? 'เงินสด' : paymentMethod);
+        const hasChange = Number(change) > 0;
+
+        const el = document.createElement('div');
+        el.id = 'payment-success-toast';
+        el.className = 'pay-success-backdrop';
+        el.innerHTML = `
+            <div class="pay-success-card">
+                <div class="pay-success-icon">
+                    <span class="material-symbols-rounded">check</span>
+                </div>
+                <div class="pay-success-title">ชำระเงินสำเร็จ!</div>
+                <div class="pay-success-method">${Utils.escapeHTML(methodLabel)}</div>
+                <div class="pay-success-total">${Utils.formatCurrency(total)}</div>
+                ${hasChange ? `
+                    <div class="pay-success-change">
+                        <span>เงินทอน</span>
+                        <strong>${Utils.formatCurrency(change)}</strong>
+                    </div>
+                ` : ''}
+                <div class="pay-success-hint">แตะเพื่อปิด</div>
+            </div>
+        `;
+        const dismiss = () => {
+            if (!el.parentNode) return;
+            el.classList.add('closing');
+            setTimeout(() => el.remove(), 180);
+        };
+        el.addEventListener('click', dismiss);
+        document.body.appendChild(el);
+        setTimeout(dismiss, hasChange ? 2500 : 1600);
+    },
+
     showPaymentModal: () => {
         App.closeModals(); // Prevent Overlap
         // Hide Mobile Cart for better view
@@ -7211,6 +7271,12 @@ const App = {
             App.closeModals();
             App.toggleMobileCart(false); // Ensure cart is closed after success
             App.state.isProcessingPayment = false; // Reset flag
+            App.showPaymentSuccessEffect({
+                total,
+                received,
+                change,
+                paymentMethod: document.getElementById('pay-method')?.value || 'cash'
+            });
         };
 
         document.getElementById('btn-confirm-pay').addEventListener('click', () => completeSale(false));
