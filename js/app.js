@@ -1068,7 +1068,7 @@ const App = {
         await App.alert(`โหลดบิล ${billId} เรียบร้อย\nแก้ไขรายการแล้วกด "ชำระเงิน" เพื่อบันทึกทับบิลเดิม`);
     },
 
-    VERSION: '1.0.6 (28/12/2026)', // Fix DB.safeSet error in appendStockLogs during checkout
+    VERSION: '1.0.7 (29/12/2026)', // Always show mobile cart button (compact when empty, pill with total when items exist)
 
     renderUserSession: (user, syncState = 'synced') => {
         const bar = document.getElementById('user-session-bar');

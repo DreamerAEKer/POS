@@ -2181,8 +2181,8 @@ button {
     .user-session-copy small { font-size: 10px; }
     .user-session-cloud { display: none; }
     .mobile-price-check-mode { flex-basis: 54px; min-height: 44px; }
-    .mobile-cart-btn:not(.has-items) { display: none !important; }
-    .mobile-cart-btn.has-items { min-width: 56px; width: auto; height: 56px; }
+    .mobile-cart-btn:not(.has-items) { display: flex !important; width: 48px; min-width: 48px; height: 48px; opacity: 0.78; }
+    .mobile-cart-btn.has-items { display: flex !important; min-width: 56px; width: auto; height: 56px; opacity: 1; }
     .modal { width: calc(100% - 20px); padding: 18px; border-radius: 18px; }
     .supplier-list { grid-template-columns: minmax(0, 1fr) !important; gap: 10px !important; }
     .supplier-card { padding: 14px !important; }
